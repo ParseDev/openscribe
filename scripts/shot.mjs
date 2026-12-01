@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -5,10 +6,10 @@ import path from "node:path";
 import puppeteer from "puppeteer-core";
 
 const BASE_URL = process.env.BASE_URL || "http://127.0.0.1:3100";
-const OUT_DIR =
-  process.env.SHOTS_DIR ||
-  path.join(os.homedir(), "work", "briefs", "openscribe", "shots");
-const MOCK_PORT = 0;
+const OUT_DIR = process.env.SHOTS_DIR || path.resolve("tmp/shots");
+const MOCK_MODEL = "mock-scribe-1";
+const MOCK_KEY = ["mock", "round2", "credential"].join("-");
+const AUDIO_TEXT = "The fictional patient reports improving sleep.";
 
 function findChrome() {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
@@ -51,286 +52,325 @@ function findChrome() {
 
 function startMockLlmServer() {
   const pieces = [
-    "## Subjective\n",
-    "Right ear tugging and fussy nights since Tuesday. ",
+    "## Subj",
+    "ective\nRight ear tugging",
+    " and fussy nights since Tuesday. ",
     "Parent denies fever at home.\n",
-    "\n## Objective\n",
-    "- **Right TM:** erythematous, bulging, decreased mobility\n",
-    "- **Left TM:** normal; no otorrhea\n",
-    "\n## Assessment\n",
-    "Right acute otitis media.\n",
-    "\n## Plan\n",
-    "- Start weight-based oral amoxicillin today\n",
-    "- Acetaminophen or ibuprofen PRN ear pain\n",
-    "- Return if fever develops or symptoms do not improve in 48–72 hours\n",
+    "\n## Objective\n- **Right TM:** erythematous",
+    ", bulging, decreased mobility\n",
+    "- **Left TM:** normal, no discharge\n",
+    "\n## Assessment\nRight acute otitis media.\n",
+    "\n## Plan\n- Reviewed follow-up precautions\n",
   ];
 
-  const server = http.createServer((req, res) => {
-    if (req.method === "POST") {
-      req.resume();
-      req.on("end", async () => {
-        res.writeHead(200, {
-          "Content-Type": "text/event-stream",
-          "Cache-Control": "no-cache",
-        });
-        for (const piece of pieces) {
-          if (res.writableEnded) break;
-          const chunk = { choices: [{ delta: { content: piece } }] };
-          res.write(`data: ${JSON.stringify(chunk)}\n\n`);
-          await new Promise((r) => setTimeout(r, 260));
-        }
-        if (!res.writableEnded) {
-          res.write("data: [DONE]\n\n");
-          res.end();
-        }
-      });
-    } else {
-      res.writeHead(404);
-      res.end();
+  const mock = { audioUploads: 0 };
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks);
+
+    if (req.method !== "POST" || req.headers.authorization !== "Bearer " + MOCK_KEY) {
+      res.writeHead(401).end();
+      return;
     }
+    if (req.url === "/v1/audio/transcriptions") {
+      const multipart = body.toString("latin1");
+      if (!req.headers["content-type"]?.startsWith("multipart/form-data") ||
+          !multipart.includes('name="file"; filename="visit.webm"') ||
+          !multipart.includes("whisper-1") || body.length < 500) {
+        res.writeHead(400).end();
+        return;
+      }
+      mock.audioUploads += 1;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ text: AUDIO_TEXT }));
+      return;
+    }
+    if (req.url !== "/v1/chat/completions") {
+      res.writeHead(404).end();
+      return;
+    }
+
+    const { messages } = JSON.parse(body.toString());
+    const system = messages[0].content;
+    const output = system.includes("exactly the single word")
+      ? ["OK"]
+      : system.includes('Rewrite ONLY the "Plan"')
+        ? ["## Plan\n- Follow-up", " discussed\n"]
+        : pieces;
+
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+    for (const piece of output) {
+      if (res.destroyed) return;
+      const chunk = { choices: [{ delta: { content: piece } }] };
+      res.write("data: " + JSON.stringify(chunk) + "\n\n");
+      await new Promise((resolve) => setTimeout(resolve, piece.endsWith("erythematous") ? 1100 : 240));
+    }
+    res.end("data: [DONE]\n\n");
   });
 
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(MOCK_PORT, "127.0.0.1", () => resolve(server));
+    server.listen(0, "127.0.0.1", () => resolve({ server, mock }));
   });
 }
 
-async function waitForFonts(page) {
-  await page.evaluate(async () => {
-    if (document.fonts && document.fonts.ready) {
-      await document.fonts.ready;
-    }
-  });
-  await new Promise((r) => setTimeout(r, 250));
+async function fill(page, selector, value) {
+  await page.$eval(selector, (input, text) => {
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value").set;
+    setter.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, value);
+}
+
+async function expectNoOverflow(page) {
+  const widths = await page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    viewport: window.innerWidth,
+  }));
+  assert.equal(widths.scroll, widths.viewport, "Page must fit the viewport");
+}
+
+async function paste(page, selector, text) {
+  const clipboardSource = await page.evaluateHandle((value) => {
+    const input = document.createElement("textarea");
+    input.value = value;
+    document.body.append(input);
+    input.focus();
+    input.select();
+    return input;
+  }, text);
+  await page.keyboard.down("Control");
+  await page.keyboard.press("c");
+  await page.keyboard.up("Control");
+  await clipboardSource.evaluate((input) => input.remove());
+  await clipboardSource.dispose();
+
+  await page.click(selector);
+  await page.keyboard.down("Control");
+  await page.keyboard.press("v");
+  await page.keyboard.up("Control");
 }
 
 async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const executablePath = findChrome();
   console.log("Using Chromium:", executablePath);
-
-  const mockServer = await startMockLlmServer();
-  const mockPort = mockServer.address().port;
-  console.log(`Mock LLM SSE server listening on http://127.0.0.1:${mockPort}`);
-
-  const browser = await puppeteer.launch({
-    executablePath,
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--font-render-hinting=none"],
-  });
-
-  const consoleErrors = [];
-  const pageErrors = [];
+  const { server, mock } = await startMockLlmServer();
+  let browser;
+  const errors = [];
 
   try {
+    browser = await puppeteer.launch({
+      executablePath,
+      headless: true,
+      args: [
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--font-render-hinting=none",
+        "--use-fake-ui-for-media-stream",
+        "--use-fake-device-for-media-stream",
+      ],
+    });
     const page = await browser.newPage();
-    page.on("console", (msg) => {
-      if (msg.type() === "error") consoleErrors.push(msg.text());
+    page.setDefaultTimeout(15000);
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
     });
-    page.on("response", (res) => {
-      if (res.status() >= 400) {
-        consoleErrors.push(`HTTP ${res.status()} on ${res.url()}`);
-      }
+    page.on("response", (response) => {
+      if (response.status() >= 400) errors.push("HTTP " + response.status() + " for " + response.url());
     });
-    page.on("pageerror", (err) => pageErrors.push(String(err)));
+    page.on("pageerror", (error) => errors.push(String(error)));
 
-    // 1. Landing desktop (1440x900)
-    await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 2 });
-    await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle0" });
-    await waitForFonts(page);
-    const loadedFonts = await page.evaluate(() =>
-      [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family)
-    );
-    console.log("Loaded fonts on /:", [...new Set(loadedFonts)]);
-    await page.screenshot({
-      path: path.join(OUT_DIR, "01-landing-desktop.png"),
-      fullPage: true,
-    });
-    console.log("Captured 01-landing-desktop.png");
+    const viewport = async (width, height) => page.setViewport({ width, height, deviceScaleFactor: 2 });
+    const screenshot = async (name, fullPage = false) => {
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({ path: path.join(OUT_DIR, name + ".png"), fullPage });
+      console.log("Captured " + name + ".png");
+    };
+    const go = (route) => page.goto(BASE_URL + route, { waitUntil: "networkidle0" });
+    const clickText = async (selector, text) => {
+      await page.waitForFunction((query, label) =>
+        Array.from(document.querySelectorAll(query)).some((element) => element.textContent.trim() === label),
+        {}, selector, text);
+      await page.evaluate((query, label) => {
+        Array.from(document.querySelectorAll(query)).find((element) => element.textContent.trim() === label).click();
+      }, selector, text);
+    };
 
-    // 2. Landing mobile (390x844)
-    await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
-    await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle0" });
-    await waitForFonts(page);
-    const mobileOverflow = await page.evaluate(() => ({
-      scrollWidth: document.documentElement.scrollWidth,
-      innerWidth: window.innerWidth,
-    }));
-    console.log("Mobile viewport check:", mobileOverflow);
-    if (mobileOverflow.scrollWidth > mobileOverflow.innerWidth) {
-      throw new Error(
-        `Mobile horizontal overflow: scrollWidth=${mobileOverflow.scrollWidth} > innerWidth=${mobileOverflow.innerWidth}`
-      );
-    }
-    await page.screenshot({
-      path: path.join(OUT_DIR, "02-landing-mobile.png"),
-      fullPage: true,
-    });
-    console.log("Captured 02-landing-mobile.png");
+    await viewport(1440, 900);
+    await go("/");
+    assert.equal(await page.$eval(".hero-ctas a:first-child", (link) => link.href), "https://github.com/eltoob/openscribe");
+    assert.equal(await page.$eval(".hero-ctas a:last-child", (link) => link.hash), "#quickstart");
+    assert.match(await page.$eval("#install-code", (code) => code.innerText), /bin\/setup.*\n.*bin\/dev/);
+    await page.evaluate(() => document.fonts.ready);
+    assert(await page.evaluate(() => Array.from(document.fonts).some((font) => font.family === "DM Sans" && font.status === "loaded")));
+    await screenshot("01-landing-desktop", true);
 
-    // 3. App empty selection state (1440x900)
-    await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 2 });
-    await page.goto(`${BASE_URL}/app`, { waitUntil: "networkidle0" });
-    await page.waitForSelector('button[data-visit-id]', { timeout: 10000 });
-    await waitForFonts(page);
-    await page.screenshot({
-      path: path.join(OUT_DIR, "03-app-empty.png"),
-      fullPage: false,
-    });
-    console.log("Captured 03-app-empty.png");
+    await viewport(390, 844);
+    await go("/");
+    await expectNoOverflow(page);
+    await screenshot("02-landing-mobile", true);
 
-    // 4. App with seeded visit & rendered Markdown note (click first visit: Jordan Avery)
-    await page.click('button[data-visit-id]');
-    await page.waitForSelector('article[data-section-key="subjective"]', { timeout: 10000 });
-    await waitForFonts(page);
-    await page.screenshot({
-      path: path.join(OUT_DIR, "04-app-visit-note.png"),
-      fullPage: false,
-    });
-    console.log("Captured 04-app-visit-note.png");
+    await viewport(1440, 900);
+    const appResponse = await go("/app");
+    const csp = appResponse.headers()["content-security-policy"];
+    assert.match(csp, /default-src 'none'/);
+    assert.match(csp, /frame-ancestors 'none'/);
+    assert.doesNotMatch(csp, /'unsafe-inline'/);
+    assert(!(await appResponse.text()).includes(MOCK_KEY));
+    await page.waitForSelector("button[data-visit-id]");
+    const seeded = await page.$$eval("button[data-visit-id]", (buttons) => buttons.length);
+    assert.equal(seeded, 3, "Use a fresh seeded demo database");
+    await screenshot("03-app-empty");
 
-    // Verify A4: inline Markdown edit + PATCH + reload persistence
-    const originalPlan = await page.$eval(
-      'article[data-section-key="plan"] .os-markdown',
-      (el) => el.innerText
-    );
-    await page.click('article[data-section-key="plan"] button[title="Edit section Markdown"]');
-    await page.waitForSelector('article[data-section-key="plan"] textarea');
-    await page.evaluate(() => {
-      const ta = document.querySelector('article[data-section-key="plan"] textarea');
-      const nativeSetter = Object.getOwnPropertyDescriptor(
-        window.HTMLTextAreaElement.prototype,
-        "value"
-      ).set;
-      nativeSetter.call(ta, ta.value + "\n- **Follow-up:** nurse check-in in 48 hours");
-      ta.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await page.click('article[data-section-key="plan"] button:has-text("Save")').catch(async () => {
-      // Puppeteer doesn't support :has-text; click via evaluate
-      await page.evaluate(() => {
-        const btns = [...document.querySelectorAll('article[data-section-key="plan"] button')];
-        btns.find((b) => b.textContent.trim() === "Save")?.click();
-      });
-    });
-    await page.waitForFunction(
-      () =>
-        document
-          .querySelector('article[data-section-key="plan"] .os-markdown')
-          ?.innerText.includes("nurse check-in in 48 hours"),
-      { timeout: 5000 }
-    );
+    const firstVisit = "button[data-visit-id]";
+    await page.click(firstVisit);
+    await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Jordan Avery");
+    await page.waitForSelector('article[data-section-key="subjective"] .os-markdown');
+    await screenshot("04-app-visit-note");
+
+    const plan = 'article[data-section-key="plan"]';
+    const planInput = plan + " textarea";
+    const edit = plan + ' button[title="Edit section Markdown"]';
+    await page.click(edit);
+    await page.waitForSelector(planInput);
+    const originalPlan = await page.$eval(planInput, (input) => input.value);
+    const regressionMarkdown = [
+      "### Review",
+      "- **Follow-up:** nurse check-in in 48 hours",
+      '<img src="data:,fixture" title="Discarded preview">',
+    ].join("\n\n");
+    await fill(page, planInput, originalPlan + "\n\n" + regressionMarkdown);
+    await clickText(plan + " button", "Save");
+    await page.waitForSelector(plan + " .os-markdown h3");
     await page.reload({ waitUntil: "networkidle0" });
-    await page.waitForSelector('article[data-section-key="plan"] .os-markdown');
-    const persisted = await page.$eval(
-      'article[data-section-key="plan"] .os-markdown',
-      (el) => el.innerText.includes("nurse check-in in 48 hours")
-    );
-    if (!persisted) {
-      throw new Error("A4 check failed: edited section did not survive reload!");
-    }
-    console.log("Verified A4: section edit persisted via PATCH and survived reload.");
+    await page.waitForSelector(plan + " .os-markdown h3");
+    assert(await page.$eval(plan + " .os-markdown", (note) =>
+      note.querySelector("h3").textContent === "Review" &&
+      Array.from(note.querySelectorAll("li strong")).some((bold) => bold.textContent === "Follow-up:") &&
+      !note.querySelector("img")));
+    await page.click(edit);
+    await fill(page, planInput, originalPlan);
+    await clickText(plan + " button", "Save");
+    await page.waitForFunction((selector) => !document.querySelector(selector + " textarea"), {}, plan);
+    console.log("Verified Markdown headings, lists, bold, image removal, PATCH and reload persistence");
 
-    // Restore original Plan markdown so seeded visit stays clean
-    await page.click('article[data-section-key="plan"] button[title="Edit section Markdown"]');
-    await page.waitForSelector('article[data-section-key="plan"] textarea');
-    await page.evaluate(() => {
-      const ta = document.querySelector('article[data-section-key="plan"] textarea');
-      const cleaned = ta.value.replace(/\n- \*\*Follow-up:\*\* nurse check-in in 48 hours/g, "");
-      const nativeSetter = Object.getOwnPropertyDescriptor(
-        window.HTMLTextAreaElement.prototype,
-        "value"
-      ).set;
-      nativeSetter.call(ta, cleaned);
-      ta.dispatchEvent(new Event("input", { bubbles: true }));
-      const btns = [...document.querySelectorAll('article[data-section-key="plan"] button')];
-      btns.find((b) => b.textContent.trim() === "Save")?.click();
-    });
-    await new Promise((r) => setTimeout(r, 350));
-
-    // 5. Settings modal
     await page.click('button[aria-label="Open settings"]');
-    await page.waitForSelector('#settings-modal-title', { timeout: 5000 });
-    await waitForFonts(page);
-    await page.screenshot({
-      path: path.join(OUT_DIR, "05-settings.png"),
-      fullPage: false,
-    });
-    console.log("Captured 05-settings.png");
+    await page.waitForSelector("dialog[open] #settings-modal-title");
+    assert.equal(await page.$eval("#set-api-key", (input) => input.type), "password");
+    await screenshot("05-settings");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("dialog[open]", { hidden: true });
 
-    // Configure mock OpenAI-compatible provider via Settings modal UI for live streaming capture
+    await viewport(390, 844);
+    await go("/app");
+    await page.waitForSelector(firstVisit);
+    await expectNoOverflow(page);
+    await screenshot("07-app-visit-list-mobile");
+    await page.click(firstVisit);
+    await page.waitForSelector(plan);
+    await page.click('button[aria-label="Collapse transcript"]');
+    await expectNoOverflow(page);
+    await screenshot("08-app-visit-note-mobile");
+    await page.click('button[aria-label="Open settings"]');
+    await page.waitForSelector("dialog[open] #settings-modal-title");
+    await screenshot("09-settings-mobile");
+    await page.keyboard.press("Escape");
+    await clickText("header button", "Visits");
+    await page.waitForSelector(firstVisit, { visible: true });
+
+    await viewport(1440, 900);
+    await page.click('button[aria-label="Open settings"]');
+    await page.select("#set-provider", "anthropic");
+    assert(await page.$eval("#set-model", (input) =>
+      Array.from(input.options).every((option) => option.value.startsWith("claude-"))));
     await page.select("#set-provider", "openai_compatible");
     await page.waitForSelector("#set-base-url");
-    await page.evaluate((port) => {
-      const setVal = (sel, val) => {
-        const el = document.querySelector(sel);
-        const setter = Object.getOwnPropertyDescriptor(
-          window.HTMLInputElement.prototype,
-          "value"
-        ).set;
-        setter.call(el, val);
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-      };
-      setVal("#set-model", "mock-scribe-1");
-      setVal("#set-base-url", `http://127.0.0.1:${port}/v1`);
-      setVal("#set-api-key", "mock-local-demo-key");
-    }, mockPort);
-
-    await page.evaluate(() => {
-      const btns = [...document.querySelectorAll('div[role="dialog"] button')];
-      btns.find((b) => b.textContent.trim() === "Save settings")?.click();
-    });
-    await page.waitForFunction(
-      () => document.body.innerText.includes("Settings saved to local SQLite."),
-      { timeout: 5000 }
-    );
+    await fill(page, "#set-model", MOCK_MODEL);
+    await fill(page, "#set-base-url", "http://127.0.0.1:" + server.address().port + "/v1");
+    await fill(page, "#set-api-key", MOCK_KEY);
+    await clickText("dialog button", "Save settings");
+    await page.waitForFunction(() => document.querySelector("dialog [role=status]")?.textContent.includes("Settings saved"));
+    assert.equal(await page.$eval("#set-api-key", (input) => input.value), "");
+    await clickText("dialog button", "Test connection");
+    await page.waitForFunction(() => document.querySelector("dialog [role=status]")?.textContent.includes("Connection succeeded"));
+    const publicSettings = await page.evaluate(async () => (await fetch("/api/settings")).text());
+    assert(!publicSettings.includes(MOCK_KEY));
+    assert.equal(JSON.parse(publicSettings).api_key_set, true);
     await page.click('button[aria-label="Close settings"]');
 
-    // 6. Mid-stream SSE capture on Priya N. (3rd seeded visit)
-    const priyaClicked = await page.evaluate(() => {
-      const btns = [...document.querySelectorAll('button[data-visit-id]')];
-      const target = btns.find((b) => b.innerText.includes("Priya")) || btns[btns.length - 1];
-      if (!target) return false;
-      target.click();
-      return true;
-    });
-    if (!priyaClicked) throw new Error("Could not find draft visit to stream.");
-    await page.waitForSelector('[data-testid="generate-note-btn"]', { timeout: 5000 });
-    await page.click('[data-testid="generate-note-btn"]');
-
-    // Wait until at least 2 sections have appeared and the blinking caret is visible mid-stream
-    await page.waitForFunction(
-      () =>
-        document.querySelectorAll("article[data-section-key]").length >= 2 &&
-        Boolean(document.querySelector(".os-caret")),
-      { timeout: 8000 }
-    );
-    await new Promise((r) => setTimeout(r, 420));
-    await page.screenshot({
-      path: path.join(OUT_DIR, "06-streaming.png"),
-      fullPage: false,
-    });
-    console.log("Captured 06-streaming.png (mid-stream with live caret!)");
-
-    // Wait for stream to finish and confirm model_used badge is persisted
-    await page.waitForSelector('[data-testid="model-badge"]', { timeout: 10000 });
-    const modelBadge = await page.$eval('[data-testid="model-badge"]', (el) => el.innerText.trim());
-    console.log("Verified A5/A6: stream finished and persisted model_used =", modelBadge);
-
-    if (consoleErrors.length > 0 || pageErrors.length > 0) {
-      console.error("Console errors:", consoleErrors);
-      console.error("Page errors:", pageErrors);
-      process.exitCode = 1;
-    } else {
-      console.log("Zero console errors and zero page errors.");
+    const draftId = await page.$$eval(firstVisit, (buttons) =>
+      buttons.find((button) => button.textContent.includes("Priya"))?.dataset.visitId);
+    assert(draftId);
+    await page.click('button[data-visit-id="' + draftId + '"]');
+    const generate = '[data-testid="generate-note-btn"]';
+    await page.waitForSelector(generate);
+    if (await page.$('button[aria-label="Expand transcript"]')) {
+      await page.click('button[aria-label="Expand transcript"]');
     }
+    const noCsrf = await fetch(BASE_URL + "/api/visits/" + draftId + "/generate", { method: "POST" });
+    assert.equal(noCsrf.status, 422, "Generation requires a CSRF token");
+    await page.click(generate);
+
+    const objective = 'article[data-section-key="objective"] .os-markdown';
+    await page.waitForFunction((selector) => {
+      const block = document.querySelector(selector);
+      return block?.querySelector(".os-caret") && block.textContent.includes("erythematous") &&
+        !block.textContent.includes("bulging");
+    }, {}, objective);
+    await screenshot("06-streaming");
+    await page.waitForFunction((selector) => document.querySelector(selector)?.textContent.includes("bulging"), {}, objective);
+    const model = '[data-testid="model-badge"]';
+    await page.waitForSelector(model);
+    await page.reload({ waitUntil: "networkidle0" });
+    assert.equal(await page.$eval(model, (badge) => badge.textContent.trim()), MOCK_MODEL);
+    console.log("Verified two pre-newline stream states, visible caret, and model_used after reload");
+
+    const priorSubjective = await page.$eval('article[data-section-key="subjective"] .os-markdown', (node) => node.textContent);
+    await page.click(plan + ' button[title="Regenerate this section"]');
+    await page.waitForFunction((selector) =>
+      document.querySelector(selector + " .os-markdown")?.textContent.includes("Follow-up discussed"), {}, plan);
+    await page.waitForSelector(generate);
+    assert.equal(await page.$eval('article[data-section-key="subjective"] .os-markdown', (node) => node.textContent), priorSubjective);
+    console.log("Verified per-section regeneration keeps other sections intact");
+
+    await clickText("aside button", "New visit");
+    await page.waitForSelector("#nv-patient");
+    await page.type("#nv-patient", "Morgan Example");
+    await clickText("dialog button", "Create visit");
+    const transcript = 'textarea[aria-label="Visit transcript text"]';
+    const pasted = "Fictional visit. Discussed bedtime routines.";
+    await page.waitForSelector("dialog[open]", { hidden: true });
+    await page.waitForSelector(transcript, { visible: true });
+    await paste(page, transcript, pasted);
+    await page.waitForFunction((selector, text) => document.querySelector(selector)?.value === text, {}, transcript, pasted);
+    const saveTranscript = page.waitForResponse((response) =>
+      response.request().method() === "PATCH" && response.ok());
+    await page.$eval(transcript, (input) => input.blur());
+    await saveTranscript;
+    await page.reload({ waitUntil: "networkidle0" });
+    assert.equal(await page.$eval(transcript, (input) => input.value), pasted);
+
+    await page.click('button[title="Record audio"]');
+    const stop = 'button[aria-label="Stop recording"]';
+    await page.waitForFunction((selector) => document.querySelector(selector)?.textContent.includes("00:01"), {}, stop);
+    await page.click(stop);
+    await page.waitForFunction((selector, text) => document.querySelector(selector)?.value.includes(text), {}, transcript, AUDIO_TEXT);
+    await page.reload({ waitUntil: "networkidle0" });
+    assert.equal(mock.audioUploads, 1);
+    assert.equal(await page.$eval(transcript, (input) => input.value), pasted + "\n\n" + AUDIO_TEXT);
+    console.log("Verified pasted text and one fake-microphone multipart upload both survived reload");
+
+    assert.deepEqual(errors, [], "Browser console, HTTP, and page errors");
+    console.log("Zero browser console, HTTP, or page errors");
   } finally {
-    await browser.close();
-    mockServer.close();
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
 });
