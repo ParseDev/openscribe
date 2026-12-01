@@ -51,26 +51,55 @@ module Api
                       status: :unprocessable_entity
       end
 
-      gateway = LlmGateway.from_settings
-      template_key = params[:template].presence || Setting.get("llm.template")
+      begin
+        gateway = LlmGateway.from_settings
+      rescue LlmGateway::Error => e
+        return render json: { errors: [e.message] }, status: :unprocessable_entity
+      end
+      template_key = params[:template].presence || @visit.note&.dig("template").presence || Setting.get("llm.template")
+      section_key = params[:section_key].presence
 
       response.headers["Content-Type"] = "text/event-stream"
       response.headers["Cache-Control"] = "no-cache, no-transform"
       response.headers["X-Accel-Buffering"] = "no"
 
+      target_section =
+        if section_key
+          @visit.note_sections.find { |s| s["key"] == section_key } ||
+            NoteTemplates.sections(template_key).find { |s| s["key"] == section_key } ||
+            { "key" => section_key, "title" => section_key.tr("_", " ").capitalize }
+        end
+
       parser = SectionParser.new(
         template_key: template_key,
-        on_section: ->(key, title) { sse("section_start", key: key, title: title) },
-        on_delta: ->(key, text) { sse("delta", key: key, text: text) }
+        on_section: ->(key, title) {
+          emit_key = target_section ? target_section["key"] : key
+          emit_title = target_section ? target_section["title"] : title
+          sse("section_start", key: emit_key, title: emit_title)
+        },
+        on_delta: ->(key, text) {
+          emit_key = target_section ? target_section["key"] : key
+          sse("delta", key: emit_key, text: text)
+        }
       )
 
       begin
         gateway.stream_chat(
-          system: NoteTemplates.system_prompt(template_key: template_key, visit: @visit),
+          system: NoteTemplates.system_prompt(
+            template_key: template_key,
+            visit: @visit,
+            section_title: target_section&.dig("title")
+          ),
           user: @visit.transcript
         ) { |delta| parser.push(delta) }
 
-        note = parser.finish
+        generated = parser.finish
+        note =
+          if target_section
+            merge_single_section(@visit.note, template_key, target_section, generated)
+          else
+            generated
+          end
         @visit.update!(note: note, model_used: gateway.model, status: "in_review")
         sse("done", model: gateway.model)
       rescue => e
@@ -109,6 +138,19 @@ module Api
 
     def sse(event, data)
       response.stream.write("event: #{event}\ndata: #{JSON.generate(data)}\n\n")
+    end
+
+    def merge_single_section(existing_note, template_key, target_section, generated)
+      new_markdown = generated["sections"].map { |s| s["markdown"] }.reject(&:blank?).join("\n\n").strip
+      sections = Array(existing_note.is_a?(Hash) ? existing_note["sections"] : nil).map(&:dup)
+      idx = sections.index { |s| s["key"] == target_section["key"] }
+      updated = { "key" => target_section["key"], "title" => target_section["title"], "markdown" => new_markdown }
+      if idx
+        sections[idx] = updated
+      else
+        sections << updated
+      end
+      { "template" => (existing_note.is_a?(Hash) ? existing_note["template"] : nil) || template_key, "sections" => sections }
     end
   end
 end

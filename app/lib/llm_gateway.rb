@@ -136,6 +136,9 @@ class LlmGateway
     http.open_timeout = 15
     http.read_timeout = 300
     http.start { |h| yield h }
+  rescue SocketError, Errno::ECONNREFUSED, Errno::EHOSTUNREACH, Net::OpenTimeout,
+         Net::ReadTimeout, IOError, OpenSSL::SSL::SSLError => e
+    raise Error, "Could not reach #{uri.host}:#{uri.port} (#{e.message})"
   end
 
   def uri_for(path)

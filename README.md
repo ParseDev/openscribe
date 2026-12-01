@@ -41,7 +41,7 @@ Rails 8
 git clone https://github.com/eltoob/openscribe.git
 cd openscribe
 bin/setup        # bundle install, npm install, db:prepare (seeds fictional demo visits)
-bin.dev          # Rails on :3100, Vite on :3101
+bin/dev          # Rails on :3100, Vite on :3101
 ```
 
 Open http://localhost:3100 — landing page — then http://localhost:3100/app.

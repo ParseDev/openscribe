@@ -32,6 +32,30 @@ class ApiSettingsTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
   end
 
+  test "test connection succeeds and reports errors cleanly" do
+    ok_gateway = Class.new do
+      def test_connection = true
+    end.new
+    with_gateway(ok_gateway) do
+      post "/api/settings/test"
+      assert_response :success
+      assert_equal true, JSON.parse(response.body)["ok"]
+    end
+
+    bad_gateway = Class.new do
+      def test_connection
+        raise LlmGateway::Error, "bad credentials"
+      end
+    end.new
+    with_gateway(bad_gateway) do
+      post "/api/settings/test"
+      assert_response :unprocessable_entity
+      body = JSON.parse(response.body)
+      assert_equal false, body["ok"]
+      assert_includes body["error"], "bad credentials"
+    end
+  end
+
   test "catalog lists providers and templates" do
     get "/api/catalog"
     assert_response :success

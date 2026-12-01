@@ -79,6 +79,49 @@ class ApiVisitsTest < ActionDispatch::IntegrationTest
     assert_equal "in_review", visit.status
   end
 
+  test "generate single section updates only that section and preserves others" do
+    visit = visits(:with_transcript)
+    visit.update!(
+      note: {
+        "template" => "soap",
+        "sections" => [
+          { "key" => "subjective", "title" => "Subjective", "markdown" => "Original subjective." },
+          { "key" => "plan", "title" => "Plan", "markdown" => "Original plan." }
+        ]
+      }
+    )
+    single_section_gateway = Class.new do
+      def model = "regen-model"
+      def stream_chat(system:, user:, **kw)
+        yield "## Plan\n- Updated rest and fluids\n- Follow up in 1 week\n"
+      end
+    end.new
+
+    with_gateway(single_section_gateway) do
+      post "/api/visits/#{visit.id}/generate", params: { section_key: "plan" }, as: :json
+      assert_response :success
+      assert_equal "text/event-stream", response.media_type
+      assert_includes response.body, "event: section_start"
+      assert_includes response.body, "event: delta"
+      assert_includes response.body, "event: done"
+    end
+
+    visit.reload
+    assert_equal %w[subjective plan], visit.note_sections.map { |s| s["key"] }
+    assert_equal "Original subjective.", visit.note_sections[0]["markdown"]
+    assert_includes visit.note_sections[1]["markdown"], "Updated rest and fluids"
+    assert_equal "regen-model", visit.model_used
+  end
+
+  test "generate returns 422 json when settings lack api key" do
+    Setting.put("llm.provider", "openai")
+    Setting.put("llm.api_key", nil)
+    post "/api/visits/#{visits(:with_transcript).id}/generate"
+    assert_response :unprocessable_entity
+    body = JSON.parse(response.body)
+    assert_match(/API key/i, body["errors"].first)
+  end
+
   test "generate emits error event when the gateway fails" do
     failing = Class.new do
       def model = "x"

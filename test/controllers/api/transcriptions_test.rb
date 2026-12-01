@@ -19,6 +19,24 @@ class ApiTranscriptionsTest < ActionDispatch::IntegrationTest
     assert_includes visit.reload.transcript, "how are you"
   end
 
+  test "transcribe alias route /api/transcribe works" do
+    visit = visits(:one)
+    fake = Class.new do
+      def transcribe(path, filename: "audio.webm")
+        "Patient reports mild headache."
+      end
+    end.new
+    with_gateway(fake) do
+      audio = Rack::Test::UploadedFile.new(
+        StringIO.new("fake-audio-bytes"), "audio/webm", original_filename: "rec.webm"
+      )
+      post "/api/transcribe", params: { audio: audio, visit_id: visit.id }
+      assert_response :success
+      assert_equal "Patient reports mild headache.", JSON.parse(response.body)["text"]
+    end
+    assert_includes visit.reload.transcript, "mild headache"
+  end
+
   test "gateway error becomes 422" do
     fake = Class.new do
       def transcribe(*)

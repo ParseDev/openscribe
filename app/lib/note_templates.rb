@@ -61,8 +61,7 @@ module NoteTemplates
     [slug.presence || "notes", title.to_s]
   end
 
-  def self.system_prompt(template_key:, visit: nil)
-    headings = sections(template_key).map { |s| "## #{s['title']}" }.join("\n")
+  def self.system_prompt(template_key:, visit: nil, section_title: nil)
     context =
       if visit
         bits = []
@@ -70,6 +69,25 @@ module NoteTemplates
         bits << "Specialty: #{visit.specialty}." if visit.specialty.present?
         bits.join(" ")
       end
+
+    if section_title.present?
+      return <<~PROMPT
+        You are OpenScribe, an AI medical scribe. Rewrite ONLY the "#{section_title}" section of the clinical note from the visit transcript.
+
+        Start with the exact heading on its own line:
+        ## #{section_title}
+
+        Under that heading write clean Markdown (short paragraphs; bullet lists where useful).
+        Rules:
+        - Output ONLY this single section. Do not add other headings.
+        - Use only information present in the transcript. Never invent findings, medications or numbers.
+        - Keep the clinician's own phrasing where possible.
+        - If this section has no information in the transcript, write exactly: Not documented.
+        #{context}
+      PROMPT
+    end
+
+    headings = sections(template_key).map { |s| "## #{s['title']}" }.join("\n")
     <<~PROMPT
       You are OpenScribe, an AI medical scribe. Turn the visit transcript into a clean clinical note.
 

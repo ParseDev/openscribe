@@ -98,6 +98,13 @@ class LlmGatewayTest < ActiveSupport::TestCase
     assert_raises(LlmGateway::Error) { gateway.transcribe("/nope") }
   end
 
+  test "network error raises LlmGateway::Error" do
+    gateway = LlmGateway.new(provider: "ollama", model: "llama3.1")
+    stub_request(:post, "http://localhost:11434/api/chat").to_raise(Errno::ECONNREFUSED)
+    err = assert_raises(LlmGateway::Error) { gateway.stream_chat(system: "s", user: "u") }
+    assert_match(/Could not reach localhost:11434/, err.message)
+  end
+
   test "from_settings reads stored config" do
     Setting.put("llm.provider", "ollama")
     Setting.put("llm.model", "qwen2.5")
