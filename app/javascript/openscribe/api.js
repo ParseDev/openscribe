@@ -1,0 +1,205 @@
+function csrfToken() {
+  return document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+}
+
+async function request(path, options = {}) {
+  const headers = {
+    Accept: "application/json",
+    ...(options.headers || {}),
+  };
+
+  if (options.method && options.method !== "GET") {
+    headers["X-CSRF-Token"] = csrfToken();
+  }
+
+  if (options.body && !(options.body instanceof FormData)) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  const res = await fetch(path, {
+    credentials: "same-origin",
+    ...options,
+    headers,
+  });
+
+  if (res.status === 204) return null;
+
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { error: text };
+    }
+  }
+
+  if (!res.ok) {
+    const msg =
+      data?.error ||
+      (Array.isArray(data?.errors) ? data.errors.join(", ") : null) ||
+      `Request failed (${res.status})`;
+    const err = new Error(msg);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+
+  return data;
+}
+
+export function fetchVisits(query = "") {
+  const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+  return request(`/api/visits${qs}`);
+}
+
+export function fetchVisit(id) {
+  return request(`/api/visits/${id}`);
+}
+
+export function createVisit(visit) {
+  return request("/api/visits", {
+    method: "POST",
+    body: JSON.stringify({ visit }),
+  });
+}
+
+export function updateVisit(id, visit) {
+  return request(`/api/visits/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ visit }),
+  });
+}
+
+export function deleteVisit(id) {
+  return request(`/api/visits/${id}`, { method: "DELETE" });
+}
+
+export function fetchSettings() {
+  return request("/api/settings");
+}
+
+export function updateSettings(settings) {
+  return request("/api/settings", {
+    method: "PUT",
+    body: JSON.stringify({ settings }),
+  });
+}
+
+export function testSettings() {
+  return request("/api/settings/test", { method: "POST" });
+}
+
+export function fetchCatalog() {
+  return request("/api/catalog");
+}
+
+export function transcribeAudio(blob, { visitId, filename = "recording.webm" } = {}) {
+  const form = new FormData();
+  form.append("audio", blob, filename);
+  if (visitId) form.append("visit_id", String(visitId));
+  return request("/api/transcribe", {
+    method: "POST",
+    body: form,
+  });
+}
+
+/**
+ * Streams POST /api/visits/:id/generate via fetch + ReadableStream.
+ * Emits section_start, delta, done, and error events as they arrive.
+ */
+export async function streamGenerate(
+  visitId,
+  { template, sectionKey, signal, onSectionStart, onDelta, onDone, onError } = {}
+) {
+  const payload = {};
+  if (template) payload.template = template;
+  if (sectionKey) payload.section_key = sectionKey;
+
+  const res = await fetch(`/api/visits/${visitId}/generate`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream, application/json",
+      "X-CSRF-Token": csrfToken(),
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!res.ok) {
+    let message = `Generation failed (${res.status})`;
+    try {
+      const data = await res.json();
+      message =
+        data?.error ||
+        (Array.isArray(data?.errors) ? data.errors.join(", ") : message);
+    } catch {
+      // ignore parse failure
+    }
+    onError?.(message);
+    return;
+  }
+
+  if (!res.body) {
+    onError?.("Streaming response body is unavailable in this browser.");
+    return;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+
+  const dispatchFrame = (rawFrame) => {
+    const lines = rawFrame.split(/\r?\n/);
+    let eventName = "message";
+    const dataLines = [];
+
+    for (const line of lines) {
+      if (line.startsWith("event:")) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+
+    if (dataLines.length === 0) return;
+    const rawData = dataLines.join("\n");
+    let parsed;
+    try {
+      parsed = JSON.parse(rawData);
+    } catch {
+      parsed = { text: rawData };
+    }
+
+    if (eventName === "section_start") {
+      onSectionStart?.(parsed);
+    } else if (eventName === "delta") {
+      onDelta?.(parsed);
+    } else if (eventName === "done") {
+      onDone?.(parsed);
+    } else if (eventName === "error") {
+      onError?.(parsed?.message || "Generation failed.");
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let sepIndex;
+    while ((sepIndex = buffer.search(/\r?\n\r?\n/)) !== -1) {
+      const match = buffer.match(/\r?\n\r?\n/);
+      const frame = buffer.slice(0, sepIndex);
+      buffer = buffer.slice(sepIndex + match[0].length);
+      if (frame.trim()) dispatchFrame(frame);
+    }
+  }
+
+  buffer += decoder.decode();
+  if (buffer.trim()) {
+    dispatchFrame(buffer);
+  }
+}
