@@ -279,16 +279,6 @@ GEM
     sqlite3 (2.10.2-x86_64-darwin)
     sqlite3 (2.10.2-x86_64-linux-gnu)
     sqlite3 (2.10.2-x86_64-linux-musl)
-    tailwindcss-rails (4.7.0)
-      railties (>= 7.0.0)
-      tailwindcss-ruby (~> 4.0)
-    tailwindcss-ruby (4.3.4)
-    tailwindcss-ruby (4.3.4-aarch64-linux-gnu)
-    tailwindcss-ruby (4.3.4-aarch64-linux-musl)
-    tailwindcss-ruby (4.3.4-arm64-darwin)
-    tailwindcss-ruby (4.3.4-x86_64-darwin)
-    tailwindcss-ruby (4.3.4-x86_64-linux-gnu)
-    tailwindcss-ruby (4.3.4-x86_64-linux-musl)
     thor (1.5.0)
     thruster (0.1.28)
     thruster (0.1.28-aarch64-linux)
@@ -349,7 +339,6 @@ DEPENDENCIES
   rails (~> 8.1.4)
   rubocop-rails-omakase
   sqlite3 (>= 2.1)
-  tailwindcss-rails
   thruster
   tzinfo-data
   vite_rails (~> 3.11)

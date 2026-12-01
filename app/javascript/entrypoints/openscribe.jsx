@@ -1,5 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
+import "../stylesheets/application.css";
 
 // Placeholder entrypoint — Round 1 replaces this with the real app.
 // Contract for the UI (see ~/work/briefs/openscribe/COMMON.md):
@@ -9,9 +10,9 @@ import { createRoot } from "react-dom/client";
 //   POST /api/transcriptions (multipart "audio")
 function Placeholder() {
   return (
-    <div style={{ padding: 48, fontFamily: "'DM Sans', sans-serif", color: "#182420" }}>
-      <h1 style={{ letterSpacing: "-0.02em" }}>OpenScribe</h1>
-      <p style={{ color: "#4b5563" }}>App shell is wired. The visit UI is built in Round 1.</p>
+    <div className="p-12 text-ink">
+      <h1 className="text-3xl font-bold tracking-[-0.02em]">OpenScribe</h1>
+      <p className="mt-2 text-slate-600">App shell is wired. The visit UI is built in Round 1.</p>
     </div>
   );
 }

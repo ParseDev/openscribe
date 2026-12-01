@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+/* OpenScribe design tokens (see ~/work/briefs/openscribe/COMMON.md).
+   Use as Tailwind utilities: bg-paper, text-ink, border-line, bg-primary... */
+@theme {
+  --color-ink: #182420;
+  --color-deep: #0a1229;
+  --color-deep-2: #0e1a36;
+  --color-paper: #fffdf9;
+  --color-muted: #f7f2ea;
+  --color-line: #e9edf5;
+  --color-primary: #1e40af;
+  --color-primary-hover: #2563eb;
+  --color-sky: #6ea8ff;
+  --color-sky-soft: #cfe0ff;
+  --color-accent: #f2a65e;
+  --color-success: #2d6a4f;
+  --color-success-soft: #6fc59b;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+html {
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  background: var(--color-paper);
+  -webkit-font-smoothing: antialiased;
+}
