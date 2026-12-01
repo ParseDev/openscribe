@@ -60,7 +60,7 @@ module Api
       section_key = params[:section_key].presence
 
       response.headers["Content-Type"] = "text/event-stream"
-      response.headers["Cache-Control"] = "no-cache, no-transform"
+      response.headers["Cache-Control"] = "no-store, no-transform"
       response.headers["X-Accel-Buffering"] = "no"
 
       target_section =
@@ -72,17 +72,13 @@ module Api
 
       parser = SectionParser.new(
         template_key: template_key,
-        on_section: ->(key, title) {
-          emit_key = target_section ? target_section["key"] : key
-          emit_title = target_section ? target_section["title"] : title
-          sse("section_start", key: emit_key, title: emit_title)
-        },
-        on_delta: ->(key, text) {
-          emit_key = target_section ? target_section["key"] : key
-          sse("delta", key: emit_key, text: text)
-        }
+        section: target_section,
+        on_section: ->(key, title) { sse("section_start", key: key, title: title) },
+        on_delta: ->(key, text) { sse("delta", key: key, text: text) }
       )
 
+      transcript = @visit.transcript
+      existing_note = @visit.note
       begin
         gateway.stream_chat(
           system: NoteTemplates.system_prompt(
@@ -90,21 +86,33 @@ module Api
             visit: @visit,
             section_title: target_section&.dig("title")
           ),
-          user: @visit.transcript
+          user: transcript
         ) { |delta| parser.push(delta) }
 
         generated = parser.finish
+        if generated["sections"].none? { |section| section["markdown"].present? }
+          raise LlmGateway::Error, "The provider returned an empty note. Try generating again."
+        end
         note =
           if target_section
-            merge_single_section(@visit.note, template_key, target_section, generated)
+            merge_single_section(existing_note, template_key, generated["sections"].first)
           else
             generated
           end
-        @visit.update!(note: note, model_used: gateway.model, status: "in_review")
+        @visit.with_lock do
+          if @visit.transcript != transcript || @visit.note != existing_note
+            raise LlmGateway::Error, "The visit changed during generation. Try generating again."
+          end
+          @visit.update!(note: note, model_used: gateway.model, status: "in_review")
+        end
         sse("done", model: gateway.model)
+      rescue ActionController::Live::ClientDisconnected
+        # The browser stopped reading the stream.
+      rescue LlmGateway::Error => e
+        sse("error", message: e.message)
       rescue => e
-        Rails.logger.warn("OpenScribe generate failed: #{e.class}: #{e.message}")
-        sse("error", message: e.message.to_s[0, 400])
+        Rails.logger.warn("OpenScribe generate failed: #{e.class}")
+        sse("error", message: "Could not save the generated note. Try again.")
       end
     ensure
       response.stream.close
@@ -140,17 +148,15 @@ module Api
       response.stream.write("event: #{event}\ndata: #{JSON.generate(data)}\n\n")
     end
 
-    def merge_single_section(existing_note, template_key, target_section, generated)
-      new_markdown = generated["sections"].map { |s| s["markdown"] }.reject(&:blank?).join("\n\n").strip
-      sections = Array(existing_note.is_a?(Hash) ? existing_note["sections"] : nil).map(&:dup)
-      idx = sections.index { |s| s["key"] == target_section["key"] }
-      updated = { "key" => target_section["key"], "title" => target_section["title"], "markdown" => new_markdown }
+    def merge_single_section(existing_note, template_key, updated)
+      sections = Array(existing_note&.dig("sections")).dup
+      idx = sections.index { |s| s["key"] == updated["key"] }
       if idx
         sections[idx] = updated
       else
         sections << updated
       end
-      { "template" => (existing_note.is_a?(Hash) ? existing_note["template"] : nil) || template_key, "sections" => sections }
+      { "template" => existing_note&.dig("template") || template_key, "sections" => sections }
     end
   end
 end

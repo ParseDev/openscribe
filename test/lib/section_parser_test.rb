@@ -35,7 +35,19 @@ class SectionParserTest < ActiveSupport::TestCase
     assert_includes note["sections"][0]["markdown"], "Cough for 10 days."
     assert_includes note["sections"][1]["markdown"], "- Lungs: wheeze"
     assert deltas.size > 4, "expected incremental deltas"
-    assert deltas.first[1].end_with?("\n") || deltas.first[1].include?("#"), "line-based deltas"
+    assert_equal "Cough for 10 days.", deltas.select { |key, _| key == "subjective" }.map(&:last).join.strip
+  end
+
+  test "emits prose fragments before the provider sends a newline" do
+    deltas = []
+    parser = SectionParser.new(template_key: "soap", on_delta: ->(key, text) { deltas << [key, text] })
+    parser.push("## Subj")
+    assert_empty deltas
+    parser.push("ective\nCough")
+    assert_equal [["subjective", "Cough"]], deltas
+    parser.push(" improved")
+    assert_equal ["subjective", " improved"], deltas.last
+    assert_equal "Cough improved", parser.finish.dig("sections", 0, "markdown")
   end
 
   test "text before first heading goes to first section" do
@@ -52,6 +64,7 @@ class SectionParserTest < ActiveSupport::TestCase
 
   test "heading variants resolve by title" do
     note, = parse_in_chunks("## THE PLAN\nRest\n## Plan\nMore\n")
-    assert_equal %w[plan plan], note["sections"].map { |s| s["key"] }
+    assert_equal ["plan"], note["sections"].map { |s| s["key"] }
+    assert_match(/Rest\s+More/, note.dig("sections", 0, "markdown"))
   end
 end

@@ -15,7 +15,7 @@ class ApiSettingsTest < ActionDispatch::IntegrationTest
     assert_response :success
     body = JSON.parse(response.body)
     assert_equal true, body["api_key_set"]
-    assert_equal "…alue", body["api_key_hint"]
+    refute body.key?("api_key_hint")
     refute_includes response.body, "sk-super-secret-value"
     assert_equal "sk-super-secret-value", Setting.get("llm.api_key")
 
@@ -28,8 +28,37 @@ class ApiSettingsTest < ActionDispatch::IntegrationTest
   end
 
   test "rejects unknown provider" do
-    put "/api/settings", params: { settings: { provider: "hallucination-9000" } }
+    Setting.put("llm.api_key", "example-key")
+    put "/api/settings", params: { settings: { provider: "unknown", api_key: "clear" } }
     assert_response :unprocessable_entity
+    assert_equal "example-key", Setting.get("llm.api_key")
+  end
+
+  test "changing the compatible endpoint or provider drops its previous credential" do
+    Setting.put("llm.provider", "openai_compatible")
+    Setting.put("llm.base_url", "https://old.example.test/v1")
+    Setting.put("llm.api_key", "example-key")
+
+    put "/api/settings", params: { settings: { base_url: "https://new.example.test/v1" } }
+    assert_response :success
+    assert_nil Setting.get("llm.api_key")
+
+    Setting.put("llm.api_key", "other-example-key")
+    put "/api/settings", params: { settings: { provider: "ollama" } }
+    assert_response :success
+    assert_nil Setting.get("llm.api_key")
+    assert_nil LlmGateway.from_settings.base_url
+  end
+
+  test "rejects a model outside the provider catalog and base URLs containing credentials" do
+    put "/api/settings", params: { settings: { provider: "openai", model: "unknown" } }
+    assert_response :unprocessable_entity
+    put "/api/settings", params: { settings: { provider: "openai_compatible", base_url: "https://example-user:example-password@example.test" } }
+    assert_response :unprocessable_entity
+    refute_includes response.body, "example-password"
+    Setting.put("llm.base_url", "https://example-user:example-password@example.test")
+    get "/api/settings"
+    assert_nil JSON.parse(response.body)["base_url"]
   end
 
   test "test connection succeeds and reports errors cleanly" do

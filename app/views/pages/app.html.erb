@@ -6,6 +6,9 @@
   <title>OpenScribe — Workspace</title>
   <%= csrf_meta_tags %>
   <%= csp_meta_tag %>
+  <% if Rails.env.development? %>
+    <meta property="csp-nonce" nonce="<%= content_security_policy_nonce %>">
+  <% end %>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

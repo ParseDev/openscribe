@@ -19,7 +19,7 @@ module LlmCatalog
     },
     "openai_compatible" => {
       "label" => "OpenAI-compatible (Groq, OpenRouter, DeepSeek, vLLM…)",
-      "default" => "",
+      "default" => "llama-3.3-70b-versatile",
       "models" => [],
       "transcription" => %w[whisper-1 gpt-4o-transcribe],
       "needs_key" => true,

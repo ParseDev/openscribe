@@ -32,9 +32,17 @@ class ApiTranscriptionsTest < ActionDispatch::IntegrationTest
       )
       post "/api/transcribe", params: { audio: audio, visit_id: visit.id }
       assert_response :success
-      assert_equal "Patient reports mild headache.", JSON.parse(response.body)["text"]
+      body = JSON.parse(response.body)
+      assert_equal "Patient reports mild headache.", body["text"]
+      assert_equal visit.reload.transcript, body["transcript"]
     end
     assert_includes visit.reload.transcript, "mild headache"
+  end
+
+  test "transcribe rejects a multipart field that is not a file" do
+    post "/api/transcribe", params: { audio: "not an upload" }
+    assert_response :unprocessable_entity
+    assert_match(/must be a file/, JSON.parse(response.body)["error"])
   end
 
   test "gateway error becomes 422" do

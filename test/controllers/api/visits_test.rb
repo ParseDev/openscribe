@@ -135,4 +135,24 @@ class ApiVisitsTest < ActionDispatch::IntegrationTest
       assert_includes response.body, "no key configured"
     end
   end
+
+  test "generation leaves the original note intact if the provider sends only a heading" do
+    gateway = Class.new do
+      def model = "empty-fixture"
+      def stream_chat(**)
+        yield "## Plan\n"
+      end
+    end.new
+    visit = visits(:with_transcript)
+    visit.update!(note: { "template" => "soap", "sections" => [
+      { "key" => "plan", "title" => "Plan", "markdown" => "Existing content." }
+    ] })
+
+    with_gateway(gateway) do
+      post "/api/visits/#{visit.id}/generate"
+      assert_includes response.body, "event: error"
+      refute_includes response.body, "event: done"
+    end
+    assert_equal "Existing content.", visit.reload.note_sections.first["markdown"]
+  end
 end

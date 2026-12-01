@@ -9,22 +9,33 @@ require "uri"
 #   anthropic                   -> /messages with SSE content_block_delta
 #   ollama                      -> /api/chat with NDJSON
 #
-# Deliberately no external gems: OpenScribe ships one lockfile and nothing else.
 class LlmGateway
   class Error < StandardError; end
 
   PROVIDERS = %w[openai anthropic openai_compatible ollama].freeze
 
-  attr_reader :provider, :model, :api_key, :base_url
+  attr_reader :provider, :model, :base_url
 
   def self.from_settings
-    provider = Setting.get("llm.provider")
+    keys = %w[llm.provider llm.model llm.api_key llm.base_url]
+    stored = Setting.where(key: keys).pluck(:key, :value).to_h
+    provider = stored["llm.provider"] || Setting::DEFAULTS.fetch("llm.provider")
+    model = stored["llm.model"].presence || LlmCatalog.default_model(provider)
     new(
       provider: provider,
-      model: Setting.get("llm.model") || LlmCatalog.default_model(provider),
-      api_key: Setting.get("llm.api_key"),
-      base_url: Setting.get("llm.base_url")
+      model: model,
+      api_key: stored["llm.api_key"],
+      base_url: (stored["llm.base_url"] if provider == "openai_compatible")
     )
+  end
+
+  def self.validate_base_url!(base_url)
+    uri = URI.parse(base_url)
+    return if uri.is_a?(URI::HTTP) && uri.host.present? && !uri.userinfo && !uri.query && !uri.fragment
+
+    raise Error, "Enter an HTTP or HTTPS base URL without credentials, query parameters, or a fragment."
+  rescue URI::InvalidURIError
+    raise Error, "Enter a valid HTTP or HTTPS base URL."
   end
 
   def initialize(provider:, model:, api_key: nil, base_url: nil)
@@ -36,14 +47,19 @@ class LlmGateway
   end
 
   def validate!
-    raise Error, "Unknown provider: #{provider}" unless PROVIDERS.include?(provider)
-    raise Error, "No model configured. Pick one in Settings." if model.empty?
+    raise Error, "Unknown provider." unless PROVIDERS.include?(provider)
     if requires_key? && api_key.empty?
       raise Error, "An API key is required for #{provider}. Add it in Settings."
+    end
+    raise Error, "Enter an API key without control characters." if api_key.match?(/[[:cntrl:]]/)
+    raise Error, "No model configured. Pick one in Settings." if model.empty?
+    unless LlmCatalog.valid_model?(provider, model)
+      raise Error, "Choose a model from the provider catalog in Settings."
     end
     if provider == "openai_compatible" && base_url.nil?
       raise Error, "openai_compatible needs a base URL (e.g. https://api.groq.com/openai/v1)."
     end
+    self.class.validate_base_url!(base_url) if base_url && %w[openai_compatible ollama].include?(provider)
   end
 
   def requires_key?
@@ -59,12 +75,7 @@ class LlmGateway
       request = Net::HTTP::Post.new(uri.request_uri, headers)
       request.body = JSON.dump(body)
       http.request(request) do |response|
-        code = response.code.to_i
-        unless code == 200
-          detail = +""
-          response.read_body { |c| detail << c.to_s; break if detail.size > 2000 }
-          raise Error, "#{provider} returned HTTP #{code}: #{detail[0, 400]}"
-        end
+        validate_response!(response)
         buffer = +""
         response.read_body do |chunk|
           buffer << chunk
@@ -76,6 +87,7 @@ class LlmGateway
         emit(buffer, full) { |d| yield d if block_given? } unless buffer.strip.empty?
       end
     end
+    raise Error, "The provider returned no note text." if full.blank?
     full
   end
 
@@ -104,14 +116,29 @@ class LlmGateway
       request["authorization"] = "Bearer #{api_key}"
       request.set_form(multipart_fields(body), "multipart/form-data")
       response = http.request(request)
-      unless response.code.to_i == 200
-        raise Error, "transcription returned HTTP #{response.code}: #{response.body.to_s[0, 300]}"
-      end
-      JSON.parse(response.body).fetch("text", "").to_s
+      validate_response!(response)
+      result = json_parse(response.body)
+      raise Error, "The provider returned an invalid transcription." unless result.is_a?(Hash) && result["text"].is_a?(String)
+      result["text"]
     end
   end
 
   private
+
+  attr_reader :api_key
+
+  # Providers can echo credentials or visit data in their error bodies.
+  def validate_response!(response)
+    code = response.code.to_i
+    return if code == 200
+
+    detail = case code
+    when 401, 403 then " Check the API key and model access in Settings."
+    when 429 then " Check the provider's rate limit or quota."
+    else " Check the provider settings and try again."
+    end
+    raise Error, "The provider returned HTTP #{code}.#{detail}"
+  end
 
   def emit(line, full)
     delta = parse_stream_line(line)
@@ -131,14 +158,14 @@ class LlmGateway
   end
 
   def start_http(uri)
-    http = Net::HTTP.new(uri.host, uri.port)
+    http = Net::HTTP.new(uri.hostname, uri.port, nil)
     http.use_ssl = uri.scheme == "https"
     http.open_timeout = 15
     http.read_timeout = 300
     http.start { |h| yield h }
-  rescue SocketError, Errno::ECONNREFUSED, Errno::EHOSTUNREACH, Net::OpenTimeout,
-         Net::ReadTimeout, IOError, OpenSSL::SSL::SSLError => e
-    raise Error, "Could not reach #{uri.host}:#{uri.port} (#{e.message})"
+  rescue SocketError, Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout,
+         SystemCallError, EOFError, OpenSSL::SSL::SSLError, Net::HTTPBadResponse
+    raise Error, "Could not reach #{uri.host}:#{uri.port}."
   end
 
   def uri_for(path)
@@ -192,6 +219,7 @@ class LlmGateway
 
     if provider == "ollama"
       data = json_parse(line)
+      raise Error, "The provider reported an error while streaming." if data&.key?("error")
       data&.dig("message", "content")
     else
       return nil unless line.start_with?("data:")
@@ -199,6 +227,9 @@ class LlmGateway
       return nil if payload == "[DONE]"
       data = json_parse(payload)
       return nil unless data
+      if data.key?("error") || data["type"] == "error"
+        raise Error, "The provider reported an error while streaming."
+      end
       if provider == "anthropic"
         data["delta"]["text"] if data["type"] == "content_block_delta"
       else
@@ -208,7 +239,8 @@ class LlmGateway
   end
 
   def json_parse(text)
-    JSON.parse(text)
+    result = JSON.parse(text)
+    result if result.is_a?(Hash)
   rescue JSON::ParserError
     nil
   end

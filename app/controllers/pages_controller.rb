@@ -1,4 +1,17 @@
 class PagesController < ApplicationController
+  content_security_policy(only: :app) do |policy|
+    policy.default_src :none
+    policy.base_uri :none
+    policy.frame_ancestors :none
+    policy.form_action :self
+    development = Rails.env.development?
+    policy.script_src :self, *(development ? ["http://localhost:3101"] : [])
+    policy.style_src :self, "https://fonts.googleapis.com"
+    policy.font_src "https://fonts.gstatic.com"
+    policy.img_src :self, :data
+    policy.connect_src :self, *(development ? ["http://localhost:3101", "ws://localhost:3101"] : [])
+  end
+
   def landing
     render layout: false
   end

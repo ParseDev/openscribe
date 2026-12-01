@@ -2,7 +2,7 @@ require "test_helper"
 
 class LlmGatewayTest < ActiveSupport::TestCase
   setup do
-    @openai = LlmGateway.new(provider: "openai", model: "test-model", api_key: "sk-test")
+    @openai = LlmGateway.new(provider: "openai", model: "gpt-4o-mini", api_key: "sk-test")
   end
 
   test "openai streaming yields deltas in order" do
@@ -33,7 +33,7 @@ class LlmGatewayTest < ActiveSupport::TestCase
       'data: {"type":"content_block_stop","index":0}',
       ""
     ].join("\n")
-    gateway = LlmGateway.new(provider: "anthropic", model: "claude-test", api_key: "sk-ant-test")
+    gateway = LlmGateway.new(provider: "anthropic", model: "claude-sonnet-4-5", api_key: "sk-ant-test")
     stub_request(:post, "https://api.anthropic.com/v1/messages")
       .with(headers: { "x-api-key" => "sk-ant-test", "anthropic-version" => "2023-06-01" })
       .to_return(status: 200, body: body)
@@ -76,12 +76,24 @@ class LlmGatewayTest < ActiveSupport::TestCase
     end
   end
 
-  test "http error surfaces provider message" do
+  test "http error includes the status without exposing the upstream error body" do
     stub_request(:post, "https://api.openai.com/v1/chat/completions")
-      .to_return(status: 401, body: '{"error":{"message":"bad key"}}')
+      .to_return(status: 401, body: '{"error":{"message":"unauthorized credential sk-test"}}')
     err = assert_raises(LlmGateway::Error) { @openai.stream_chat(system: "s", user: "u") }
     assert_match "401", err.message
-    assert_match "bad key", err.message
+    refute_includes err.message, "sk-test"
+  end
+
+  test "a provider error after partial text terminates the chat without exposing its message" do
+    stub_request(:post, "https://api.openai.com/v1/chat/completions").to_return(body: <<~SSE)
+      data: {"choices":[{"delta":{"content":"Partial"}}]}
+
+      data: {"error":{"message":"credential sk-test"}}
+    SSE
+    deltas = []
+    err = assert_raises(LlmGateway::Error) { @openai.stream_chat(system: "s", user: "u") { |text| deltas << text } }
+    assert_equal ["Partial"], deltas
+    refute_includes err.message, "sk-test"
   end
 
   test "transcription posts multipart" do
@@ -94,7 +106,7 @@ class LlmGatewayTest < ActiveSupport::TestCase
   end
 
   test "transcription unsupported on anthropic" do
-    gateway = LlmGateway.new(provider: "anthropic", model: "x", api_key: "k")
+    gateway = LlmGateway.new(provider: "anthropic", model: "claude-sonnet-4-5", api_key: "k")
     assert_raises(LlmGateway::Error) { gateway.transcribe("/nope") }
   end
 

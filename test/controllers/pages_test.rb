@@ -18,5 +18,10 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "DM+Sans"
     assert_match(/openscribe-.*\.js/, response.body)
     assert_match(/openscribe-.*\.css/, response.body)
+    csp = response.headers.fetch("Content-Security-Policy")
+    assert_includes csp, "default-src 'none'"
+    assert_includes csp, "frame-ancestors 'none'"
+    assert_includes csp, "script-src 'self'"
+    refute_includes csp, "'unsafe-inline'"
   end
 end

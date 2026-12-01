@@ -1,6 +1,4 @@
 class Setting < ApplicationRecord
-  # Values are stored locally in this app's SQLite file. Nothing is ever sent
-  # anywhere except directly to the LLM provider the user configured.
   DEFAULTS = {
     "llm.provider" => "openai",
     "llm.template" => "soap",
@@ -25,15 +23,22 @@ class Setting < ApplicationRecord
 
   # What the API may return: the raw key is NEVER exposed.
   def self.safe_view
-    key = get("llm.api_key")
     {
       "provider" => get("llm.provider"),
       "model" => get("llm.model"),
-      "base_url" => get("llm.base_url"),
+      "base_url" => public_base_url,
       "template" => get("llm.template"),
       "transcription_model" => get("llm.transcription_model"),
-      "api_key_set" => key.present?,
-      "api_key_hint" => key.present? && key.length > 4 ? "…" + key[-4..] : nil
+      "api_key_set" => get("llm.api_key").present?
     }
   end
+
+  def self.public_base_url
+    url = get("llm.base_url").presence
+    LlmGateway.validate_base_url!(url) if url
+    url
+  rescue LlmGateway::Error
+    nil
+  end
+  private_class_method :public_base_url
 end
