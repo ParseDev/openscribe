@@ -1,0 +1,22 @@
+require "test_helper"
+
+class PagesTest < ActionDispatch::IntegrationTest
+  test "landing page renders with GitHub and Install CTAs" do
+    get "/"
+    assert_response :success
+    assert_includes response.body, "OpenScribe"
+    assert_includes response.body, "https://github.com/eltoob/openscribe"
+    assert_includes response.body, "bin/setup"
+    assert_includes response.body, "bin/dev"
+    assert_includes response.body, 'href="/app"'
+  end
+
+  test "app page mounts the React SPA with Vite assets and fonts" do
+    get "/app"
+    assert_response :success
+    assert_includes response.body, 'id="openscribe-app"'
+    assert_includes response.body, "DM+Sans"
+    assert_match(/openscribe-.*\.js/, response.body)
+    assert_match(/openscribe-.*\.css/, response.body)
+  end
+end
