@@ -6,10 +6,25 @@ marked.setOptions({
   breaks: true,
 });
 
-export function renderMarkdown(markdown) {
-  if (!markdown || !markdown.trim()) return "";
-  const rawHtml = marked.parse(markdown);
-  return DOMPurify.sanitize(rawHtml);
+export function renderMarkdown(markdown, writing = false) {
+  const content = DOMPurify.sanitize(marked.parse(markdown || ""), {
+    ALLOWED_TAGS: ["p", "br", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li",
+      "b", "strong", "i", "em", "del", "hr", "blockquote", "code", "pre", "a",
+      "table", "thead", "tbody", "tr", "td", "th"],
+    ALLOWED_ATTR: ["href", "title", "start"],
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
+    RETURN_DOM: true,
+  });
+
+  if (writing) {
+    const caret = document.createElement("span");
+    caret.className = "os-caret";
+    caret.setAttribute("aria-hidden", "true");
+    const blocks = content.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote, code");
+    (blocks[blocks.length - 1] || content).append(caret);
+  }
+  return content.innerHTML;
 }
 
 export function formatRelativeTime(isoString) {

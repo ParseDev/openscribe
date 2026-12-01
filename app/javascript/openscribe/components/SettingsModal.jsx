@@ -3,14 +3,13 @@ import {
   IconCheck,
   IconAlertCircle,
   IconChevronDown,
-  IconEye,
-  IconEyeOff,
   IconLock,
   IconPlugConnected,
   IconTrash,
   IconX,
 } from "@tabler/icons-react";
 import { testSettings, updateSettings } from "../api";
+import Modal from "./Modal";
 
 export default function SettingsModal({
   open,
@@ -23,7 +22,6 @@ export default function SettingsModal({
   const [model, setModel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [showKey, setShowKey] = useState(false);
   const [template, setTemplate] = useState("soap");
   const [transcriptionModel, setTranscriptionModel] = useState("whisper-1");
 
@@ -39,20 +37,16 @@ export default function SettingsModal({
     setModel(settings.model || provMeta?.default || "");
     setBaseUrl(settings.base_url || "");
     setApiKey("");
-    setShowKey(false);
     setTemplate(settings.template || "soap");
     setTranscriptionModel(settings.transcription_model || "whisper-1");
-    setFeedback(null);
   }, [open, settings, catalog]);
 
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    if (!open) {
+      setApiKey("");
+      setFeedback(null);
+    }
+  }, [open]);
 
   if (!open) return null;
 
@@ -63,10 +57,13 @@ export default function SettingsModal({
   const allowsCustomModel = Boolean(currentProv.custom_model);
   const needsBaseUrl = provider === "openai_compatible";
   const needsKey = currentProv.needs_key !== false;
+  const keepsStoredKey = settings?.api_key_set && provider === settings.provider &&
+    (!needsBaseUrl || baseUrl.trim() === settings.base_url);
   const transcriptionModels = currentProv.transcription || [];
 
   const handleProviderChange = (nextProvider) => {
     setProvider(nextProvider);
+    setApiKey("");
     const meta = providersMap[nextProvider] || {};
     setModel(meta.default || "");
     setFeedback(null);
@@ -144,25 +141,16 @@ export default function SettingsModal({
   const isPresetModel = presetModels.includes(model);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-deep/45 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="flex max-h-[90vh] w-full max-w-xl flex-col rounded-2xl border border-line bg-paper shadow-xl">
-        {/* Header */}
+    <Modal titleId="settings-modal-title" onClose={onClose}>
+      <div className="flex max-h-full w-full max-w-xl flex-col rounded-2xl border border-line bg-paper shadow-xl">
+
         <div className="flex items-center justify-between border-b border-line px-6 py-4">
           <div>
-            <span className="os-eyebrow text-[#a9631c]">Configuration</span>
             <h2
               id="settings-modal-title"
-              className="mt-1 text-lg font-bold tracking-[-0.02em] text-ink"
+              className="text-xl font-bold tracking-[-0.02em] text-ink"
             >
-              LLM &amp; Note Settings
+              LLM &amp; note settings
             </h2>
           </div>
           <button
@@ -175,12 +163,11 @@ export default function SettingsModal({
           </button>
         </div>
 
-        {/* Form body */}
         <form
           onSubmit={handleSave}
-          className="os-scroll flex-1 space-y-4 overflow-y-auto px-6 py-5"
+          className="os-scroll flex-1 space-y-4 overflow-y-auto px-5 py-5 sm:px-6"
         >
-          {/* Provider */}
+
           <div>
             <label
               htmlFor="set-provider"
@@ -209,7 +196,6 @@ export default function SettingsModal({
             </div>
           </div>
 
-          {/* Model */}
           <div>
             <label
               htmlFor="set-model"
@@ -267,7 +253,6 @@ export default function SettingsModal({
             )}
           </div>
 
-          {/* Base URL (only for openai_compatible) */}
           {needsBaseUrl && (
             <div>
               <label
@@ -290,7 +275,6 @@ export default function SettingsModal({
             </div>
           )}
 
-          {/* API Key */}
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <label
@@ -299,7 +283,7 @@ export default function SettingsModal({
               >
                 API Key
               </label>
-              {needsKey && settings?.api_key_set && (
+              {needsKey && keepsStoredKey && (
                 <button
                   type="button"
                   onClick={handleClearKey}
@@ -314,34 +298,18 @@ export default function SettingsModal({
 
             {needsKey ? (
               <>
-                <div className="relative">
-                  <input
-                    id="set-api-key"
-                    type={showKey ? "text" : "password"}
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    autoComplete="off"
-                    placeholder={
-                      settings?.api_key_set
-                        ? `Key saved (${settings.api_key_hint || "••••"}) — leave blank to keep`
-                        : "Paste your provider API key"
-                    }
-                    className="w-full rounded-lg border border-line bg-white py-2 pr-10 pl-3 font-mono text-[13px] text-ink placeholder:font-sans placeholder:text-slate-400 focus:border-sky focus:outline-none focus:ring-2 focus:ring-sky-soft/70"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowKey((v) => !v)}
-                    aria-label={showKey ? "Hide API key" : "Show API key"}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1 text-slate-400 hover:bg-muted hover:text-ink cursor-pointer"
-                  >
-                    {showKey ? <IconEyeOff size={16} stroke={1.8} /> : <IconEye size={16} stroke={1.8} />}
-                  </button>
-                </div>
+                <input
+                  id="set-api-key"
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  autoComplete="off"
+                  placeholder={keepsStoredKey ? "Key saved. Leave blank to keep it." : "Paste your provider API key"}
+                  className="w-full rounded-lg border border-line bg-white px-3 py-2 font-mono text-[13px] text-ink placeholder:font-sans placeholder:text-slate-500 focus:border-sky focus:outline-none focus:ring-2 focus:ring-sky-soft/70"
+                />
                 <p className="mt-1.5 flex items-start gap-1.5 text-[12px] leading-snug text-slate-500">
                   <IconLock size={13} stroke={1.9} className="mt-0.5 shrink-0 text-success" />
-                  <span>
-                    Stored locally in this SQLite file, never leaves your machine except to the provider you chose.
-                  </span>
+                  <span>The key is stored in local SQLite and sent only to the provider you select.</span>
                 </p>
               </>
             ) : (
@@ -351,7 +319,6 @@ export default function SettingsModal({
             )}
           </div>
 
-          {/* Template & Transcription */}
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <div>
               <label
@@ -416,9 +383,9 @@ export default function SettingsModal({
             </div>
           </div>
 
-          {/* Feedback banner */}
           {feedback && (
             <div
+              role={feedback.type === "error" ? "alert" : "status"}
               className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-[13px] ${
                 feedback.type === "ok"
                   ? "border-[#c4e4d3] bg-[#edf7f2] text-success"
@@ -434,7 +401,6 @@ export default function SettingsModal({
             </div>
           )}
 
-          {/* Footer actions */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line pt-4">
             <button
               type="button"
@@ -448,13 +414,6 @@ export default function SettingsModal({
 
             <div className="flex items-center gap-2">
               <button
-                type="button"
-                onClick={onClose}
-                className="rounded-lg border border-line bg-white px-4 py-2 text-[13.5px] font-medium text-ink hover:bg-muted cursor-pointer"
-              >
-                Close
-              </button>
-              <button
                 type="submit"
                 disabled={saving || testing}
                 className="rounded-lg bg-primary px-4 py-2 text-[13.5px] font-semibold text-white transition hover:bg-primary-hover disabled:opacity-60 cursor-pointer"
@@ -465,6 +424,6 @@ export default function SettingsModal({
           </div>
         </form>
       </div>
-    </div>
+    </Modal>
   );
 }

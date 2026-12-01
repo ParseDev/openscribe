@@ -21,6 +21,7 @@ function SectionCard({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(section.markdown || "");
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -30,10 +31,14 @@ function SectionCard({
   }, [section.markdown, editing]);
 
   const handleSave = async () => {
+    if (saving) return;
     setSaving(true);
+    setSaveError("");
     try {
       await onSaveSection(section.key, draft);
       setEditing(false);
+    } catch (error) {
+      setSaveError(error.message || "Could not save this section.");
     } finally {
       setSaving(false);
     }
@@ -46,15 +51,7 @@ function SectionCard({
     setTimeout(() => setCopied(false), 1500);
   };
 
-  const html = renderMarkdown(section.markdown || "");
-  const streamingHtml = isStreamingSection
-    ? html
-      ? html.replace(
-          /(<\/(?:p|li|h[1-6]|blockquote|code)>)(?![\s\S]*<\/(?:p|li|h[1-6]|blockquote|code)>)/i,
-          '<span class="os-caret" aria-label="Writing token"></span>$1'
-        )
-      : '<span class="os-caret" aria-label="Writing token"></span>'
-    : html;
+  const html = editing ? "" : renderMarkdown(section.markdown, isStreamingSection);
 
   return (
     <article
@@ -65,7 +62,7 @@ function SectionCard({
           : "border-line hover:border-[#d5dfef]"
       }`}
     >
-      {/* Card header */}
+
       <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
           <h3 className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-ink">
@@ -103,6 +100,7 @@ function SectionCard({
                 type="button"
                 onClick={() => {
                   setDraft(section.markdown || "");
+                  setSaveError("");
                   setEditing(true);
                 }}
                 disabled={isAnyStreaming}
@@ -125,7 +123,7 @@ function SectionCard({
                   stroke={1.9}
                   className={isStreamingSection ? "animate-spin text-primary" : ""}
                 />
-                <span>Regenerate</span>
+                <span className="hidden min-[420px]:inline">Regenerate</span>
               </button>
             </>
           ) : (
@@ -156,7 +154,6 @@ function SectionCard({
         </div>
       </div>
 
-      {/* Card body */}
       <div className="px-4 py-3.5">
         {editing ? (
           <div>
@@ -179,12 +176,8 @@ function SectionCard({
             <p className="mt-1.5 text-[11.5px] text-slate-400">
               Markdown supported · Press <kbd className="rounded border border-line bg-muted px-1 py-0.5 font-mono text-[10.5px]">⌘/Ctrl + Enter</kbd> to save
             </p>
+            {saveError && <p role="alert" className="mt-2 text-sm text-red-700">{saveError}</p>}
           </div>
-        ) : isStreamingSection ? (
-          <div
-            className="os-markdown"
-            dangerouslySetInnerHTML={{ __html: streamingHtml }}
-          />
         ) : html ? (
           <div
             className="os-markdown"
@@ -224,7 +217,7 @@ export default function NotePanel({
 
   return (
     <section aria-label="Clinical note" className="flex min-h-0 flex-1 flex-col">
-      {/* Sub-header */}
+
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <span className="os-eyebrow text-slate-500">Clinical note</span>
@@ -271,7 +264,6 @@ export default function NotePanel({
         )}
       </div>
 
-      {/* Body */}
       {sections.length === 0 && !isStreaming ? (
         <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-line bg-white/80 px-8 py-14 text-center">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-muted text-primary">
@@ -295,14 +287,14 @@ export default function NotePanel({
             <span>Generate note</span>
           </button>
         </div>
-      ) : showJson ? (
+      ) : showJson && !isStreaming ? (
         <div className="os-scroll flex-1 overflow-auto rounded-xl border border-line bg-deep p-4 text-[#e6edf7]">
           <pre className="font-mono text-[12.5px] leading-relaxed">
             {JSON.stringify(note, null, 2)}
           </pre>
         </div>
       ) : (
-        <div className="os-scroll flex-1 space-y-3 overflow-y-auto pr-0.5 pb-6">
+        <div className="os-scroll flex-1 space-y-3 pb-2 xl:overflow-y-auto xl:pr-0.5 xl:pb-6">
           {sections.map((section) => (
             <SectionCard
               key={section.key}

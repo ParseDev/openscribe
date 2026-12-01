@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { IconX, IconPlus } from "@tabler/icons-react";
+import Modal from "./Modal";
 
 export default function NewVisitModal({ open, onClose, onCreate }) {
   const [patientName, setPatientName] = useState("");
@@ -8,18 +9,11 @@ export default function NewVisitModal({ open, onClose, onCreate }) {
   const [transcript, setTranscript] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const inputRef = useRef(null);
 
   useEffect(() => {
     if (!open) return;
     setError("");
-    setTimeout(() => inputRef.current?.focus(), 20);
-    const onKey = (e) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -52,22 +46,13 @@ export default function NewVisitModal({ open, onClose, onCreate }) {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-deep/45 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="new-visit-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-lg rounded-2xl border border-line bg-paper shadow-xl">
+    <Modal titleId="new-visit-title" onClose={onClose}>
+      <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-paper shadow-xl">
         <div className="flex items-center justify-between border-b border-line px-6 py-4">
           <div>
-            <span className="os-eyebrow text-[#a9631c]">New encounter</span>
             <h2
               id="new-visit-title"
-              className="mt-1 text-lg font-bold tracking-[-0.02em] text-ink"
+              className="text-xl font-bold tracking-[-0.02em] text-ink"
             >
               Create visit
             </h2>
@@ -97,7 +82,7 @@ export default function NewVisitModal({ open, onClose, onCreate }) {
               Patient name <span className="text-red-500">*</span>
             </label>
             <input
-              ref={inputRef}
+              autoFocus
               id="nv-patient"
               type="text"
               required
@@ -180,6 +165,6 @@ export default function NewVisitModal({ open, onClose, onCreate }) {
           </div>
         </form>
       </div>
-    </div>
+    </Modal>
   );
 }

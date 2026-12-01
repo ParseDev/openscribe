@@ -1,70 +1,67 @@
 # OpenScribe
 
-An open-source (MIT) AI medical scribe you can run in ten minutes, with any LLM you
-like. It listens to a visit (audio upload or pasted text), streams a structured
-clinical note token-by-token, and stores everything locally.
-
-> **Not a medical device.** OpenScribe is a developer tool and a starting point for
-> teams building scribe products. Always review generated notes; never deploy it
-> against patient data without your own compliance work.
-
-## Why
-
-Commercial scribes lock your notes, your data and your model choice behind a vendor.
-OpenScribe is the whole stack in one repo: Rails 8 + React 19, a SQLite file, and a
-small hand-written LLM gateway (no heavyweight SDKs). Bring your own API key — or run
-fully local with Ollama.
+OpenScribe is an MIT-licensed, self-hosted AI medical scribe. Record a visit or
+paste a transcript, then draft a SOAP, full, or procedure note with a model you
+choose. Review and edit the draft one section at a time.
 
 ## Architecture
 
-```
-Browser (React SPA at /app)
-  ├─ visits sidebar ── GET /api/visits
-  ├─ note view ─────── GET/PATCH /api/visits/:id      (note = JSON, sections = Markdown)
-  ├─ generate ──────── POST /api/visits/:id/generate  (SSE: section_start / delta / done)
-  ├─ record ────────── POST /api/transcriptions       (whisper-style multipart)
-  └─ settings ──────── GET/PUT /api/settings          (provider, model, key — local SQLite)
-Rails 8
-  └─ app/lib/llm_gateway.rb  → OpenAI / Anthropic / any OpenAI-compatible base URL / Ollama
-```
+- Rails 8.1 serves the landing page and the JSON API. React 19, Vite, and Tailwind
+  4 power the workspace at `/app`.
+- SQLite stores visits and settings. Each note has the shape
+  `{"template":"soap","sections":[{"key":"plan","title":"Plan","markdown":"..."}]}`.
+  The order of sections in the array is the order shown in the workspace.
+- `POST /api/visits/:id/generate` streams `section_start`, `delta`, `done`, and
+  `error` events. `PATCH /api/visits/:id` saves edits.
+- MediaRecorder sends multipart audio to `POST /api/transcribe`. The Ruby gateway
+  at `app/lib/llm_gateway.rb` calls the selected provider directly.
 
-- **Note contract:** `{"template":"soap","sections":[{"key","title","markdown"}]}` —
-  plain JSON, each section Markdown. Diffable, exportable, yours.
-- **Streaming:** `ActionController::Live` SSE; the gateway parses provider stream
-  formats (OpenAI SSE, Anthropic SSE, Ollama NDJSON) and re-emits section-scoped deltas.
-- **Privacy:** your API key and every note stay in `storage/*.sqlite3`. Requests go
-  only to the provider you configured.
+## Local setup
 
-## Quick start
+Install Ruby 3.4.8, Node.js 22.12 or later, and SQLite.
 
 ```bash
 git clone https://github.com/eltoob/openscribe.git
 cd openscribe
-bin/setup        # bundle install, npm install, db:prepare (seeds fictional demo visits)
-bin/dev          # Rails on :3100, Vite on :3101
+bin/setup --skip-server
+bin/dev
 ```
 
-Open http://localhost:3100 — landing page — then http://localhost:3100/app.
-Click the gear, choose a provider, paste your key (or point at a local Ollama),
-open a demo visit and press **Generate note**.
+Open the workspace at `http://localhost:3100/app`. Setup adds three fictional
+visits to a fresh development database. Use the settings gear to choose a
+provider and model. Open a visit and select **Generate note**. Rails listens on
+port 3100 and Vite uses 3101. Running `bin/setup` without `--skip-server` starts
+both automatically.
 
-## Providers
+## Bring your own model
 
-| Provider | What you need |
-|---|---|
-| OpenAI | API key |
-| Anthropic | API key |
-| OpenAI-compatible | base URL + key (Groq, OpenRouter, DeepSeek, vLLM, …) |
-| Ollama | nothing but a running Ollama (default `http://localhost:11434`) |
+| Provider | Settings | Browser audio transcription |
+| --- | --- | --- |
+| OpenAI | API key and a model from the catalog | Yes |
+| Anthropic | API key and a model from the catalog | Paste a transcript |
+| OpenAI-compatible | Base URL, key, and an endpoint-specific model ID | If the endpoint offers `/audio/transcriptions` |
+| Ollama | Running Ollama at `http://localhost:11434` and an installed model | Paste a transcript |
 
-Transcription uses OpenAI-compatible `/audio/transcriptions` (whisper-style).
+For a compatible service, use its API root, such as
+`https://api.groq.com/openai/v1`, and replace the suggested model if needed.
+Audio uses OpenAI-style multipart transcription. Review generated text before
+using it as a clinical record.
 
-## Tests
+## Privacy
 
-```bash
-bin/rails test   # models, gateway (WebMock), SSE streaming, API
-```
+The development database is `storage/openscribe_development.sqlite3`. It stores
+visits, notes, and the provider key in plaintext. Generation sends the
+transcript and prompt to the configured provider. Recording sends audio to the
+configured transcription endpoint. Ollama keeps generation local when you paste
+a transcript. The workspace is designed for a single user on a trusted machine.
+
+## Verification
+
+Run `bin/rails test` for models, API behavior, and stubbed provider requests.
+With `bin/dev` serving a disposable seeded database, run `node scripts/shot.mjs`
+for a Chromium walkthrough against a local mock provider. Set `CHROME_PATH` if
+Chromium is installed in a custom location.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+[MIT](LICENSE)

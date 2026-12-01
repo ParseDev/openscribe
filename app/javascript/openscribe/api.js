@@ -30,7 +30,7 @@ async function request(path, options = {}) {
     try {
       data = JSON.parse(text);
     } catch {
-      data = { error: text };
+      throw new Error(`Unexpected response (${res.status}).`);
     }
   }
 
@@ -48,9 +48,9 @@ async function request(path, options = {}) {
   return data;
 }
 
-export function fetchVisits(query = "") {
+export function fetchVisits(query = "", signal) {
   const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
-  return request(`/api/visits${qs}`);
+  return request(`/api/visits${qs}`, { signal });
 }
 
 export function fetchVisit(id) {
@@ -110,7 +110,7 @@ export function transcribeAudio(blob, { visitId, filename = "recording.webm" } =
  */
 export async function streamGenerate(
   visitId,
-  { template, sectionKey, signal, onSectionStart, onDelta, onDone, onError } = {}
+  { template, sectionKey, signal, onSectionStart, onDelta } = {}
 ) {
   const payload = {};
   if (template) payload.template = template;
@@ -138,18 +138,17 @@ export async function streamGenerate(
     } catch {
       // ignore parse failure
     }
-    onError?.(message);
-    return;
+    throw new Error(message);
   }
 
-  if (!res.body) {
-    onError?.("Streaming response body is unavailable in this browser.");
-    return;
+  if (!res.body || !res.headers.get("content-type")?.startsWith("text/event-stream")) {
+    throw new Error("No event stream was returned.");
   }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
+  let completed = false;
 
   const dispatchFrame = (rawFrame) => {
     const lines = rawFrame.split(/\r?\n/);
@@ -165,22 +164,16 @@ export async function streamGenerate(
     }
 
     if (dataLines.length === 0) return;
-    const rawData = dataLines.join("\n");
-    let parsed;
-    try {
-      parsed = JSON.parse(rawData);
-    } catch {
-      parsed = { text: rawData };
-    }
+    const parsed = JSON.parse(dataLines.join("\n"));
 
     if (eventName === "section_start") {
       onSectionStart?.(parsed);
     } else if (eventName === "delta") {
       onDelta?.(parsed);
     } else if (eventName === "done") {
-      onDone?.(parsed);
+      completed = true;
     } else if (eventName === "error") {
-      onError?.(parsed?.message || "Generation failed.");
+      throw new Error(parsed?.message || "Generation failed.");
     }
   };
 
@@ -202,4 +195,5 @@ export async function streamGenerate(
   if (buffer.trim()) {
     dispatchFrame(buffer);
   }
+  if (!completed) throw new Error("The stream ended before the note was saved. Try again.");
 }

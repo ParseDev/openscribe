@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>OpenScribe — Open-source AI medical scribe</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <meta name="description" content="OpenScribe is a self-hosted, MIT-licensed AI medical scribe. Bring your own LLM key or local Ollama, watch structured SOAP notes stream in over SSE, and store every note as JSON + Markdown in SQLite.">
+  <meta name="description" content="OpenScribe is a self-hosted AI medical scribe. Turn a visit transcript into a structured Markdown note using your chosen model.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&display=swap" rel="stylesheet">
@@ -30,7 +30,7 @@
     }
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; overflow-x: hidden; }
+    html { scroll-behavior: smooth; }
     body {
       font-family: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
       color: var(--ink);
@@ -38,7 +38,6 @@
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
       line-height: 1.55;
-      overflow-x: hidden;
     }
     a { color: inherit; text-decoration: none; }
     code, pre {
@@ -223,26 +222,6 @@
       background: #fafbfe;
     }
 
-    .hero-meta {
-      margin-top: 26px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 18px;
-      font-size: 13px;
-      color: #8ea3c6;
-    }
-
-    .hero-meta span {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .hero-meta svg {
-      color: var(--success-soft);
-      flex-shrink: 0;
-    }
-
     /* Hero product preview card */
     .preview-card {
       background: var(--deep2);
@@ -318,12 +297,6 @@
       color: var(--sky);
     }
 
-    .preview-sec-key {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11px;
-      color: #748cb3;
-    }
-
     .preview-sec-text {
       font-size: 13px;
       line-height: 1.55;
@@ -345,17 +318,6 @@
       background: var(--sky);
       vertical-align: -2px;
       margin-left: 2px;
-    }
-
-    .preview-foot {
-      padding: 11px 16px;
-      border-top: 1px solid var(--line-dark);
-      background: rgba(10, 18, 41, 0.5);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11.5px;
-      color: #8ea3c6;
-      overflow-x: auto;
-      white-space: nowrap;
     }
 
     /* Sections on paper */
@@ -668,12 +630,22 @@
       .btn {
         width: 100%;
       }
-      .hero-meta {
-        gap: 12px;
-      }
       .preview-body {
         padding: 14px;
       }
+      .terminal-pre,
+      .schema-pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+    }
+    @media (min-width: 360px) and (max-width: 600px) {
+      .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      .feature-card { padding: 16px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
     }
   </style>
 </head>
@@ -707,12 +679,11 @@
 
       <section class="hero-grid">
         <div>
-          <span class="eyebrow">Open source · MIT · Local-first</span>
-          <h1>Clinical notes, structured while you talk.</h1>
+          <span class="eyebrow">Open-source medical scribe</span>
+          <h1>From visit transcript to clinical note</h1>
           <p class="hero-sub">
-            OpenScribe is a self-hosted AI medical scribe you own end to end. Connect OpenAI,
-            Anthropic, Groq, OpenRouter, or a local Ollama instance, stream SOAP notes live
-            over SSE, and keep every visit as plain JSON with Markdown sections in SQLite.
+            Record audio or paste a transcript. Draft a SOAP, full, or procedure note with your
+            own model, then review and edit each section in your local workspace.
           </p>
           <div class="hero-ctas">
             <a class="btn btn-primary" href="https://github.com/eltoob/openscribe" target="_blank" rel="noreferrer">
@@ -729,50 +700,31 @@
               <span>Install</span>
             </a>
           </div>
-          <div class="hero-meta">
-            <span>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>
-              Rails 8 + React 19 + SQLite
-            </span>
-            <span>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>
-              Bring your own LLM key
-            </span>
-            <span>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>
-              Zero telemetry
-            </span>
-          </div>
         </div>
 
         <aside class="preview-card" aria-label="Sample streaming clinical note">
           <div class="preview-top">
-            <span class="preview-endpoint">POST /api/visits/1/generate</span>
-            <span class="preview-live"><span class="live-dot"></span>SSE · streaming</span>
+            <span class="preview-endpoint">SOAP note preview</span>
+            <span class="preview-live"><span class="live-dot"></span>Fictional visit</span>
           </div>
           <div class="preview-body">
             <div class="preview-section">
               <div class="preview-sec-head">
                 <span class="preview-sec-title">Subjective</span>
-                <span class="preview-sec-key">key: subjective</span>
-              </div>
+                </div>
               <p class="preview-sec-text">
-                10-day cough, initially dry, now productive of yellow sputum in the mornings. Mild exertional wheeze; denies fever or chest pain.
+                Cough for 10 days, now productive in the mornings. Mild wheeze on stairs. No fever or chest pain.
               </p>
             </div>
             <div class="preview-section preview-section-active">
               <div class="preview-sec-head">
                 <span class="preview-sec-title">Plan</span>
-                <span class="preview-sec-key">key: plan</span>
-              </div>
+                </div>
               <ul class="preview-sec-list">
-                <li>Albuterol HFA 90 mcg: 2 puffs q4–6h PRN wheeze</li>
-                <li>Hydration, rest; return if fever &gt;101°F or worsening dyspnea<span class="preview-caret" aria-hidden="true"></span></li>
+                <li>Reviewed inhaler technique</li>
+                <li>Follow-up if symptoms worsen<span class="preview-caret" aria-hidden="true"></span></li>
               </ul>
             </div>
-          </div>
-          <div class="preview-foot">
-            {"template":"soap","sections":[{"key":"plan","markdown":"..."}]}
           </div>
         </aside>
       </section>
@@ -783,11 +735,7 @@
     <section class="section" id="features">
       <div class="wrap">
         <div class="section-header">
-          <span class="eyebrow eyebrow-light">Capabilities</span>
-          <h2>Calm clinical tooling without vendor lock-in.</h2>
-          <p class="section-lead">
-            Every layer of OpenScribe is small enough to read in an afternoon and structured around open formats you control.
-          </p>
+          <h2>What OpenScribe does</h2>
         </div>
 
         <div class="feature-grid">
@@ -799,7 +747,7 @@
             </div>
             <h3>Bring your own LLM</h3>
             <p>
-              Switch between OpenAI, Anthropic, Ollama, or any OpenAI-compatible endpoint (Groq, OpenRouter, DeepSeek, vLLM) in Settings with a single hand-rolled gateway.
+              Use OpenAI, Anthropic, an OpenAI-compatible endpoint, or local Ollama.
             </p>
           </article>
 
@@ -812,7 +760,7 @@
             </div>
             <h3>JSON + Markdown notes</h3>
             <p>
-              Notes follow a stable contract: <code class="inline-code">{"template","sections":[{key,title,markdown}]}</code>. Edit any section inline, persist with PATCH, and export cleanly.
+              Edit each section as Markdown. Copy the note or inspect its structured JSON.
             </p>
           </article>
 
@@ -822,9 +770,9 @@
                 <path d="M13 3v7h6l-8 11v-7H5l8-11z"/>
               </svg>
             </div>
-            <h3>Token-by-token streaming</h3>
+            <h3>Live note generation</h3>
             <p>
-              Server-Sent Events route live deltas directly into the active SOAP, Full, or Procedure section card as the model writes, with per-section regeneration.
+              Watch the draft appear as the model writes. Regenerate a single section as needed.
             </p>
           </article>
 
@@ -837,7 +785,7 @@
             </div>
             <h3>Local-first privacy</h3>
             <p>
-              Visits and API keys live only in your local SQLite database. Nothing is proxied through a third party — requests go straight to the provider you configure.
+              Visits and settings are stored in SQLite. Model requests go directly to your chosen provider.
             </p>
           </article>
 
@@ -852,7 +800,7 @@
             </div>
             <h3>Audio or pasted text</h3>
             <p>
-              Record directly from the browser via MediaRecorder into Whisper-compatible <code class="inline-code">/api/transcribe</code>, or paste any existing visit transcript immediately.
+              Record with a compatible transcription provider or paste an existing transcript.
             </p>
           </article>
 
@@ -866,7 +814,7 @@
             </div>
             <h3>MIT licensed</h3>
             <p>
-              Zero proprietary SDKs, one Rails + Vite repository, and full Minitest coverage. Fork it, inspect every prompt, and adapt templates to your specialty.
+              Read the prompts, adapt the templates, or self-host the app under the MIT license.
             </p>
           </article>
         </div>
@@ -878,15 +826,15 @@
         <div class="quickstart-grid">
           <div>
             <span class="eyebrow eyebrow-light">Quickstart</span>
-            <h2>Run locally on your machine.</h2>
+            <h2>Run OpenScribe locally</h2>
             <p class="section-lead">
-              Requires Ruby 3.4+, Node 20+, and SQLite. Setup seeds fictional demo visits so you can inspect the workspace right away.
+              Requires Ruby 3.4.8, Node 22.12 or later, and SQLite. Setup adds three fictional visits.
             </p>
 
             <ol class="steps-list">
               <li>
                 <span class="step-num">1</span>
-                <span class="step-text"><strong>Install dependencies and seed SQLite</strong> with <code class="inline-code">bin/setup</code>.</span>
+                <span class="step-text"><strong>Install dependencies and seed SQLite</strong> with <code class="inline-code">bin/setup --skip-server</code>.</span>
               </li>
               <li>
                 <span class="step-num">2</span>
@@ -894,7 +842,7 @@
               </li>
               <li>
                 <span class="step-num">3</span>
-                <span class="step-text"><strong>Configure a provider</strong> in the Settings gear — paste an API key or select local Ollama — and click <strong>Generate note</strong>.</span>
+                <span class="step-text"><strong>Choose a model</strong> in Settings, open a visit, and select <strong>Generate note</strong>.</span>
               </li>
             </ol>
 
@@ -911,7 +859,7 @@
 
           <div class="terminal-card" id="install">
             <div class="terminal-bar">
-              <span>shell · local setup</span>
+              <span>Terminal</span>
               <button class="copy-btn" type="button" id="copy-install-btn">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="9" y="9" width="13" height="13" rx="2"/>
@@ -922,7 +870,7 @@
             </div>
             <pre class="terminal-pre" id="install-code"><span class="tok-prompt">$ </span>git clone https://github.com/eltoob/openscribe.git
 <span class="tok-prompt">$ </span>cd openscribe
-<span class="tok-prompt">$ </span>bin/setup
+<span class="tok-prompt">$ </span>bin/setup --skip-server
 <span class="tok-prompt">$ </span>bin/dev        <span class="tok-comment"># open http://localhost:3100</span></pre>
           </div>
         </div>
@@ -934,7 +882,7 @@
         <div class="spec-grid">
           <div class="spec-card">
             <h3>Supported providers</h3>
-            <p>Implemented directly over <code class="inline-code">Net::HTTP</code> in <code class="inline-code">app/lib/llm_gateway.rb</code>.</p>
+            <p>Choose a provider in the workspace settings.</p>
             <table class="provider-table">
               <thead>
                 <tr>
@@ -949,7 +897,7 @@
                 </tr>
                 <tr>
                   <td>Anthropic</td>
-                  <td>API key · Claude Messages SSE</td>
+                  <td>API key · note generation</td>
                 </tr>
                 <tr>
                   <td>OpenAI-compatible</td>
@@ -957,7 +905,7 @@
                 </tr>
                 <tr>
                   <td>Ollama (local)</td>
-                  <td>No API key · local NDJSON streaming</td>
+                  <td>Installed model · note generation</td>
                 </tr>
               </tbody>
             </table>
@@ -965,7 +913,7 @@
 
           <div class="spec-card">
             <h3>Stable note contract</h3>
-            <p>Each visit stores one JSON object; section order equals array order.</p>
+            <p>Sections appear in the order stored in the JSON array.</p>
             <pre class="schema-pre">{
   "template": "soap",
   "sections": [
@@ -991,7 +939,7 @@
     <div class="wrap footer-inner">
       <div>
         <strong style="color: var(--ink); font-weight: 600;">OpenScribe</strong>
-        · MIT License · Not a medical device — always review generated notes before clinical use.
+        · MIT license · Review generated notes before clinical use.
       </div>
       <div class="footer-links">
         <a href="https://github.com/eltoob/openscribe" target="_blank" rel="noreferrer">GitHub</a>
@@ -1009,7 +957,7 @@
       var cmd = [
         "git clone https://github.com/eltoob/openscribe.git",
         "cd openscribe",
-        "bin/setup",
+        "bin/setup --skip-server",
         "bin/dev"
       ].join("\n");
       btn.addEventListener("click", function () {

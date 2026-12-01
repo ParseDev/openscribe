@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   IconAlertCircle,
+  IconArrowLeft,
   IconCalendar,
   IconChevronDown,
   IconCpu,
   IconNotes,
   IconPlayerStop,
-  IconPlus,
   IconSettings,
   IconSparkles,
   IconStethoscope,
@@ -63,7 +63,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newVisitOpen, setNewVisitOpen] = useState(false);
   const [transcriptCollapsed, setTranscriptCollapsed] = useState(false);
-  const [templateKey, setTemplateKey] = useState("soap");
+  const [templateOverride, setTemplateOverride] = useState(null);
 
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingNote, setStreamingNote] = useState(null);
@@ -72,6 +72,9 @@ export default function App() {
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const abortRef = useRef(null);
+  const selectedRef = useRef(selectedId);
+  const pendingTranscriptSave = useRef(null);
+  const templateKey = templateOverride || visit?.note?.template || settings?.template || "soap";
 
   // Initial settings + catalog load
   useEffect(() => {
@@ -81,7 +84,6 @@ export default function App() {
         if (!mounted) return;
         setSettings(s);
         setCatalog(c);
-        if (s?.template) setTemplateKey(s.template);
       })
       .catch(() => {});
     return () => {
@@ -89,30 +91,28 @@ export default function App() {
     };
   }, []);
 
-  // Load visits (debounced on search)
-  const loadVisits = useCallback(async (q = "") => {
-    try {
-      const list = await fetchVisits(q);
-      setVisits(list);
-    } catch {
-      // keep existing
-    } finally {
-      setVisitsLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      loadVisits(search);
+      fetchVisits(search, controller.signal)
+        .then((list) => setVisits(list))
+        .catch((error) => {
+          if (error.name !== "AbortError") setErrorBanner("Could not load visits.");
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setVisitsLoading(false);
+        });
     }, search ? 160 : 0);
-    return () => clearTimeout(timer);
-  }, [search, loadVisits]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [search]);
 
   // Load selected visit detail
   useEffect(() => {
     setUrlVisitId(selectedId);
     setConfirmDelete(false);
-    setErrorBanner("");
 
     if (!selectedId) {
       setVisit(null);
@@ -125,16 +125,11 @@ export default function App() {
       .then((data) => {
         if (cancelled) return;
         setVisit(data);
-        if (data?.note?.template) {
-          setTemplateKey(data.note.template);
-        } else if (settings?.template) {
-          setTemplateKey(settings.template);
-        }
       })
       .catch((err) => {
         if (cancelled) return;
         setVisit(null);
-        setSelectedId(null);
+        selectVisit(null);
         setErrorBanner(err.message || "Could not load visit.");
       })
       .finally(() => {
@@ -178,26 +173,45 @@ export default function App() {
     });
   }, []);
 
+  const selectVisit = (id) => {
+    if (id === selectedRef.current) return;
+    handleStopStream();
+    selectedRef.current = id;
+    setErrorBanner("");
+    setTemplateOverride(null);
+    setVisit(null);
+    setVisitLoading(Boolean(id));
+    setSelectedId(id);
+  };
+
+  const acceptVisitUpdate = (updated, changes = updated) => {
+    setVisit((current) => current?.id === updated.id ? { ...current, ...changes } : current);
+    syncSummary(updated);
+  };
+
   const handleCreateVisit = async (payload) => {
     const created = await createVisit(payload);
     syncSummary(created);
-    setSelectedId(created.id);
-    setVisit(created);
+    selectVisit(created.id);
   };
 
   const handleSaveTranscript = async (nextTranscript) => {
     if (!visit) return;
-    const updated = await updateVisit(visit.id, { transcript: nextTranscript });
-    setVisit(updated);
-    syncSummary(updated);
+    const save = { id: visit.id, promise: updateVisit(visit.id, { transcript: nextTranscript }) };
+    pendingTranscriptSave.current = save;
+    try {
+      const updated = await save.promise;
+      acceptVisitUpdate(updated, { transcript: updated.transcript });
+    } finally {
+      if (pendingTranscriptSave.current === save) pendingTranscriptSave.current = null;
+    }
   };
 
   const handleStatusChange = async (nextStatus) => {
     if (!visit) return;
     try {
       const updated = await updateVisit(visit.id, { status: nextStatus });
-      setVisit(updated);
-      syncSummary(updated);
+      acceptVisitUpdate(updated, { status: updated.status });
     } catch (err) {
       setErrorBanner(err.message || "Could not update status.");
     }
@@ -214,8 +228,7 @@ export default function App() {
       sections: nextSections,
     };
     const updated = await updateVisit(visit.id, { note: nextNote });
-    setVisit(updated);
-    syncSummary(updated);
+    acceptVisitUpdate(updated, { note: updated.note });
   };
 
   const handleDeleteVisit = async () => {
@@ -223,9 +236,7 @@ export default function App() {
     try {
       await deleteVisit(visit.id);
       setVisits((prev) => prev.filter((v) => v.id !== visit.id));
-      setSelectedId(null);
-      setVisit(null);
-      setConfirmDelete(false);
+      if (selectedRef.current === visit.id) selectVisit(null);
     } catch (err) {
       setErrorBanner(err.message || "Could not delete visit.");
     }
@@ -236,16 +247,25 @@ export default function App() {
     abortRef.current = null;
     setIsStreaming(false);
     setActiveSectionKey(null);
+    setStreamingNote(null);
   };
 
   const runGeneration = async ({ sectionKey = null } = {}) => {
-    if (!visit) return;
-    if (!visit.transcript || !visit.transcript.trim()) {
+    if (!visit || abortRef.current) return;
+    let transcript = visit.transcript;
+    try {
+      const save = pendingTranscriptSave.current;
+      if (save?.id === visit.id) transcript = (await save.promise).transcript;
+    } catch {
+      if (selectedRef.current === visit.id) setErrorBanner("Save the transcript before generating a note.");
+      return;
+    }
+    if (selectedRef.current !== visit.id || abortRef.current) return;
+    if (!transcript?.trim()) {
       setErrorBanner("Add a transcript first (record audio or paste text) before generating a note.");
       return;
     }
 
-    abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -266,14 +286,13 @@ export default function App() {
       setStreamingNote({ template: templateKey, sections: [] });
     }
 
-    let failed = false;
-
     try {
       await streamGenerate(visit.id, {
         template: templateKey,
         sectionKey,
         signal: controller.signal,
         onSectionStart: ({ key, title }) => {
+          if (abortRef.current !== controller) return;
           setActiveSectionKey(key);
           setStreamingNote((prev) => {
             const base = prev || { template: templateKey, sections: [] };
@@ -291,6 +310,7 @@ export default function App() {
           });
         },
         onDelta: ({ key, text }) => {
+          if (abortRef.current !== controller) return;
           setActiveSectionKey(key);
           setStreamingNote((prev) => {
             const base = prev || { template: templateKey, sections: [] };
@@ -307,33 +327,21 @@ export default function App() {
             return { ...base, sections: next };
           });
         },
-        onDone: async () => {
-          // Reload persisted visit so canonical note, status, and model_used match SQLite
-          try {
-            const fresh = await fetchVisit(visit.id);
-            setVisit(fresh);
-            syncSummary(fresh);
-          } catch {
-            // ignore
-          }
-        },
-        onError: (message) => {
-          failed = true;
-          setErrorBanner(message || "Note generation failed.");
-        },
       });
+      const fresh = await fetchVisit(visit.id);
+      if (abortRef.current === controller) {
+        acceptVisitUpdate(fresh);
+        setTemplateOverride(null);
+      }
     } catch (err) {
-      if (err.name !== "AbortError") {
-        failed = true;
+      if (abortRef.current === controller && err.name !== "AbortError") {
         setErrorBanner(err.message || "Streaming connection interrupted.");
       }
     } finally {
-      abortRef.current = null;
-      setIsStreaming(false);
-      setActiveSectionKey(null);
-      if (failed) {
-        setStreamingNote(null);
-      } else {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setIsStreaming(false);
+        setActiveSectionKey(null);
         setStreamingNote(null);
       }
     }
@@ -352,34 +360,36 @@ export default function App() {
     !settings.api_key_set;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-paper text-ink">
-      {/* Left 300px sidebar */}
+    <div className="flex h-dvh w-full overflow-hidden bg-paper text-ink">
       <Sidebar
         visits={visits}
         loading={visitsLoading}
         selectedId={selectedId}
         search={search}
         onSearchChange={setSearch}
-        onSelectVisit={(id) => {
-          if (isStreaming) handleStopStream();
-          setSelectedId(id);
-        }}
+        onSelectVisit={selectVisit}
+        hiddenOnMobile={Boolean(selectedId)}
         onNewVisit={() => setNewVisitOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         settings={settings}
         catalog={catalog}
       />
 
-      {/* Right main pane */}
-      <div className="flex min-w-0 flex-1 flex-col bg-paper">
-        {/* Top utility bar */}
-        <header className="flex h-13 shrink-0 items-center justify-between border-b border-line bg-paper px-6">
-          <div className="flex items-center gap-2 text-[13px] text-slate-500 min-w-0">
-            <span className="font-medium text-ink">Workspace</span>
+      <div className={`${selectedId ? "flex" : "hidden md:flex"} min-w-0 flex-1 flex-col bg-paper`}>
+        <header className="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-line bg-paper px-4 md:px-6">
+          <div className="flex min-w-0 items-center gap-2 text-[13px] text-slate-500">
+            <button
+              type="button"
+              onClick={() => selectVisit(null)}
+              className="inline-flex min-h-10 items-center gap-1.5 font-semibold text-primary md:hidden"
+            >
+              <IconArrowLeft size={17} stroke={1.8} /> Visits
+            </button>
+            <span className="hidden font-medium text-ink md:inline">Workspace</span>
             {visit && (
               <>
-                <span className="text-slate-300">/</span>
-                <span className="truncate font-medium text-slate-600">
+                <span className="hidden text-slate-300 md:inline">/</span>
+                <span className="hidden truncate font-medium text-slate-600 md:inline">
                   {visit.patient_name}
                 </span>
               </>
@@ -391,7 +401,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#f4d7b6] bg-[#fef5ea] px-2.5 py-1 text-[11.5px] font-medium text-[#9a5514] hover:bg-[#fdecd7] cursor-pointer"
+                className="hidden items-center gap-1.5 rounded-full border border-[#f4d7b6] bg-[#fef5ea] px-2.5 py-1 text-[11.5px] font-medium text-[#9a5514] hover:bg-[#fdecd7] md:inline-flex cursor-pointer"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                 <span>Add API key</span>
@@ -406,12 +416,11 @@ export default function App() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1.5 text-[12.5px] font-medium text-ink transition hover:border-[#c7d9fc] hover:bg-[#f7faff] cursor-pointer"
             >
               <IconSettings size={16} stroke={1.8} className="text-slate-600" />
-              <span className="hidden sm:inline">Settings</span>
+              <span>Settings</span>
             </button>
           </div>
         </header>
 
-        {/* Main workspace content */}
         {!selectedId ? (
           /* Calm empty selection state */
           <main className="flex flex-1 flex-col items-center justify-center px-8 py-12">
@@ -419,38 +428,17 @@ export default function App() {
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-muted text-primary">
                 <IconNotes size={24} stroke={1.7} />
               </div>
-              <span className="os-eyebrow mt-5 block text-[#a9631c]">
-                OpenScribe Workspace
-              </span>
-              <h1 className="mt-2 text-balance text-[25px] font-bold leading-snug tracking-[-0.025em] text-ink">
-                {visits.length > 0
-                  ? "Select a visit to review its note"
-                  : "Start your first clinical visit"}
+              <h1 className="mt-4 text-balance text-[28px] font-bold leading-snug tracking-[-0.025em] text-ink">
+                {visits.length > 0 || search
+                  ? "Select a visit"
+                  : "Start your first visit"}
               </h1>
               <p className="mt-2.5 text-[14.5px] leading-relaxed text-slate-500">
-                {visits.length > 0
-                  ? "Pick a patient from the sidebar to inspect the transcript and Markdown note, or create a new encounter."
-                  : "Record encounter audio, paste a transcript, and stream structured SOAP notes directly from your configured LLM."}
+                {visits.length > 0 || search
+                  ? "Choose a patient to open their transcript and note."
+                  : "Record audio or paste a transcript to create a note."}
               </p>
-
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setNewVisitOpen(true)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-[14px] font-semibold text-white transition hover:bg-primary-hover cursor-pointer"
-                >
-                  <IconPlus size={16} stroke={2.2} />
-                  <span>New visit</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(true)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-line bg-white px-4 py-2.5 text-[14px] font-medium text-ink transition hover:border-[#c7d9fc] cursor-pointer"
-                >
-                  <IconSettings size={16} stroke={1.8} />
-                  <span>Configure LLM</span>
-                </button>
-              </div>
+              {errorBanner && <p className="mt-4 text-sm text-red-700" role="alert">{errorBanner}</p>}
             </div>
           </main>
         ) : visitLoading ? (
@@ -488,17 +476,16 @@ export default function App() {
           </main>
         ) : visit ? (
           /* Selected visit workspace */
-          <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {/* Visit Header */}
-            <div className="shrink-0 border-b border-line bg-paper px-6 py-4">
+          <main className="os-scroll flex min-h-0 flex-1 flex-col overflow-y-auto xl:overflow-hidden">
+
+            <div className="shrink-0 border-b border-line bg-paper px-4 py-4 md:px-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0">
+                <div className="min-w-0 max-w-full">
                   <div className="flex flex-wrap items-center gap-3">
-                    <h1 className="truncate text-[23px] font-bold leading-tight tracking-[-0.025em] text-ink">
+                    <h1 className="min-w-0 truncate text-[23px] font-bold leading-tight tracking-[-0.025em] text-ink">
                       {visit.patient_name}
                     </h1>
 
-                    {/* Status selector */}
                     <div className="relative inline-flex items-center">
                       <select
                         aria-label="Visit status"
@@ -525,7 +512,6 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Metadata row */}
                   <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12.5px] text-slate-500">
                     {visit.provider_name && (
                       <span className="inline-flex items-center gap-1.5">
@@ -557,13 +543,12 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Top-right actions: Template picker + Generate CTA + Delete */}
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="relative inline-flex items-center">
                     <select
                       aria-label="Note template"
                       value={templateKey}
-                      onChange={(e) => setTemplateKey(e.target.value)}
+                      onChange={(e) => setTemplateOverride(e.target.value)}
                       disabled={isStreaming}
                       className="appearance-none rounded-lg border border-line bg-white py-2 pr-8 pl-3 text-[13px] font-medium text-ink focus:border-sky focus:outline-none focus:ring-2 focus:ring-sky-soft/70 cursor-pointer"
                     >
@@ -633,7 +618,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Inline error banner */}
               {errorBanner && (
                 <div
                   role="alert"
@@ -665,24 +649,27 @@ export default function App() {
               )}
             </div>
 
-            {/* Two-column body: Transcript + Note */}
-            <div className="flex min-h-0 flex-1 gap-5 overflow-hidden p-6">
+            <div className="flex flex-col items-stretch gap-5 p-4 md:p-6 xl:min-h-0 xl:flex-1 xl:flex-row xl:overflow-hidden">
               <div
-                className={`flex min-h-0 flex-col transition-all ${
-                  transcriptCollapsed ? "w-auto shrink-0" : "w-[38%] min-w-[280px] max-w-[440px]"
+                className={`flex min-h-0 flex-col ${
+                  transcriptCollapsed ? "shrink-0 xl:w-auto" : "xl:w-[38%] xl:min-w-[280px] xl:max-w-[440px]"
                 }`}
               >
                 <TranscriptPanel
+                  key={visit.id}
                   visit={visit}
                   collapsed={transcriptCollapsed}
                   onToggleCollapse={() => setTranscriptCollapsed((c) => !c)}
                   onSaveTranscript={handleSaveTranscript}
+                  onTranscribed={(transcript) => setVisit((current) =>
+                    current?.id === visit.id ? { ...current, transcript } : current)}
                   disabled={isStreaming}
                 />
               </div>
 
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <NotePanel
+                  key={visit.id}
                   visit={visit}
                   note={displayedNote}
                   catalog={catalog}
@@ -698,18 +685,12 @@ export default function App() {
         ) : null}
       </div>
 
-      {/* Modals */}
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         settings={settings}
         catalog={catalog}
-        onSaved={(updated) => {
-          setSettings(updated);
-          if (updated?.template && !visit?.note) {
-            setTemplateKey(updated.template);
-          }
-        }}
+        onSaved={setSettings}
       />
 
       <NewVisitModal

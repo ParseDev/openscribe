@@ -21,16 +21,18 @@ export default function Sidebar({
   onOpenSettings,
   settings,
   catalog,
+  hiddenOnMobile,
 }) {
   const providerInfo = settings && catalog?.providers?.[settings.provider];
   const providerLabel = providerInfo?.label?.split(" (")[0] || settings?.provider || "Unconfigured";
   const activeModel = settings?.model || providerInfo?.default || "No model";
   const needsKey = providerInfo?.needs_key;
-  const ready = providerInfo && (!needsKey || settings?.api_key_set);
+  const ready = providerInfo && (!needsKey || settings?.api_key_set) &&
+    (!providerInfo.needs_base_url || settings?.base_url);
 
   return (
-    <aside className="flex h-full w-[300px] shrink-0 flex-col border-r border-line bg-paper">
-      {/* Brand + New visit */}
+    <aside className={`${hiddenOnMobile ? "hidden md:flex" : "flex"} h-full w-full shrink-0 flex-col bg-paper md:w-[300px] md:border-r md:border-line`}>
+
       <div className="border-b border-line px-4 pt-4 pb-3.5">
         <div className="mb-3.5 flex items-center justify-between">
           <a
@@ -43,9 +45,6 @@ export default function Sidebar({
             </span>
             <span>OpenScribe</span>
           </a>
-          <span className="rounded-md border border-line bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-            Local
-          </span>
         </div>
 
         <button
@@ -57,7 +56,6 @@ export default function Sidebar({
           <span>New visit</span>
         </button>
 
-        {/* Search */}
         <div className="relative mt-3">
           <IconSearch
             size={15}
@@ -85,18 +83,16 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Visits count header */}
       <div className="flex items-center justify-between px-4 py-2.5">
-        <span className="os-eyebrow text-slate-400">Visits</span>
+        <span className="os-eyebrow text-slate-600">Visits</span>
         {!loading && (
-          <span className="text-[11px] font-medium text-slate-400">
+          <span className="text-xs font-medium text-slate-500">
             {visits.length}
           </span>
         )}
       </div>
 
-      {/* Visits list */}
-      <div className="os-scroll flex-1 overflow-y-auto px-2.5 pb-3" role="list" aria-label="Visits">
+      <div className="os-scroll flex-1 overflow-y-auto px-2.5 pb-3" aria-label="Visits">
         {loading ? (
           <div className="space-y-2 px-1.5 pt-1">
             {[0, 1, 2, 3].map((i) => (
@@ -132,6 +128,7 @@ export default function Sidebar({
                   type="button"
                   onClick={() => onSelectVisit(visit.id)}
                   data-visit-id={visit.id}
+                  aria-current={active ? "true" : undefined}
                   className={`group w-full rounded-xl border px-3 py-2.5 text-left transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky ${
                     active
                       ? "border-[#c7d9fc] bg-[#f3f7ff]"
@@ -154,7 +151,7 @@ export default function Sidebar({
                       {[visit.provider_name, visit.specialty].filter(Boolean).join(" · ") ||
                         "General visit"}
                     </span>
-                    <span className="shrink-0 text-[11px] text-slate-400">
+                    <span className="shrink-0 text-[11px] text-slate-500">
                       {formatRelativeTime(visit.occurred_at)}
                     </span>
                   </div>
@@ -165,7 +162,6 @@ export default function Sidebar({
         )}
       </div>
 
-      {/* Bottom provider summary */}
       <div className="border-t border-line bg-paper px-3.5 py-2.5">
         <button
           type="button"
@@ -184,7 +180,7 @@ export default function Sidebar({
               </span>
             </div>
             <p className="mt-0.5 truncate pl-3.5 font-mono text-[11px] text-slate-500">
-              {ready ? activeModel : "Configure API key"}
+              {ready ? activeModel : "Configure provider"}
             </p>
           </div>
           <IconSettings size={15} stroke={1.8} className="shrink-0 text-slate-400" />
