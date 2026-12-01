@@ -1,0 +1,16 @@
+one:
+  patient_name: Alex One
+  provider_name: Dr. Okafor
+  specialty: Family Medicine
+  status: draft
+  occurred_at: 2026-01-01 10:00:00
+
+with_transcript:
+  patient_name: Sam Two
+  provider_name: Dr. Chen
+  status: draft
+  occurred_at: 2026-01-02 10:00:00
+  transcript: |-
+    Dr. Chen: Hello Sam, what brings you in?
+    Sam: A headache since Monday, worse in the mornings.
+    Dr. Chen: Neuro exam is normal. Tension headache. Rest, hydration, ibuprofen.
