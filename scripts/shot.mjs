@@ -200,7 +200,7 @@ async function main() {
 
     await viewport(1440, 900);
     await go("/");
-    assert.equal(await page.$eval(".hero-ctas a:first-child", (link) => link.href), "https://github.com/eltoob/openscribe");
+    assert.equal(await page.$eval(".hero-ctas a:first-child", (link) => link.href), "https://github.com/ParseDev/openscribe");
     assert.equal(await page.$eval(".hero-ctas a:last-child", (link) => link.hash), "#quickstart");
     assert.match(await page.$eval("#install-code", (code) => code.innerText), /bin\/setup.*\n.*bin\/dev/);
     await page.evaluate(() => document.fonts.ready);

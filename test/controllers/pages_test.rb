@@ -5,7 +5,7 @@ class PagesTest < ActionDispatch::IntegrationTest
     get "/"
     assert_response :success
     assert_includes response.body, "OpenScribe"
-    assert_includes response.body, "https://github.com/eltoob/openscribe"
+    assert_includes response.body, "https://github.com/ParseDev/openscribe"
     assert_includes response.body, "bin/setup"
     assert_includes response.body, "bin/dev"
     assert_includes response.body, 'href="/app"'

@@ -21,7 +21,7 @@ choose. Review and edit the draft one section at a time.
 Install Ruby 3.4.8, Node.js 22.12 or later, and SQLite.
 
 ```bash
-git clone https://github.com/eltoob/openscribe.git
+git clone https://github.com/ParseDev/openscribe.git
 cd openscribe
 bin/setup --skip-server
 bin/dev
