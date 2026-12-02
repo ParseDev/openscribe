@@ -117,7 +117,8 @@ and keys for every account in the environment (`.env` with Docker):
 Set any subset. A pinned value overrides what an account saved, Settings shows
 it as "Set by your administrator", and the API refuses to change it. Keys set
 this way are never sent to the browser. If you pin a provider but not a key,
-each account still adds its own key. Base URLs set here are trusted, so they
+each account still adds its own key. When you pin a provider, pin its model
+too, so accounts don't keep a model saved for a different provider. Base URLs set here are trusted, so they
 may point at a private network (for example an Ollama container) even when
 `HOSTED=true`.
 

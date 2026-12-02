@@ -3,7 +3,7 @@
 FROM ruby:3.4.8-slim AS base
 WORKDIR /rails
 RUN apt-get update -qq && \
-    apt-get install --no-install-recommends -y curl libjemalloc2 libsqlite3-0 libyaml-0-2 && \
+    apt-get install --no-install-recommends -y curl libjemalloc2 libsqlite3-0 libyaml-0-2 ffmpeg && \
     rm -rf /var/lib/apt/lists/*
 ENV RAILS_ENV=production \
     BUNDLE_DEPLOYMENT=1 \
