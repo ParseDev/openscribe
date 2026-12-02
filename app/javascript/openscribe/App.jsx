@@ -15,11 +15,13 @@ import {
 } from "@tabler/icons-react";
 import {
   createVisit,
+  currentUserEmail,
   deleteVisit,
   fetchCatalog,
   fetchSettings,
   fetchVisit,
   fetchVisits,
+  isHosted,
   streamGenerate,
   updateVisit,
 } from "./api";
@@ -29,6 +31,11 @@ import TranscriptPanel from "./components/TranscriptPanel";
 import NotePanel from "./components/NotePanel";
 import SettingsModal from "./components/SettingsModal";
 import NewVisitModal from "./components/NewVisitModal";
+import AccountMenu from "./components/AccountMenu";
+import HostedNotice from "./components/HostedNotice";
+
+const USER_EMAIL = currentUserEmail();
+const HOSTED = isHosted();
 
 function getInitialVisitId() {
   const params = new URLSearchParams(window.location.search);
@@ -360,7 +367,9 @@ export default function App() {
     !settings.api_key_set;
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-paper text-ink">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-paper text-ink">
+      {HOSTED && <HostedNotice />}
+    <div className="flex min-h-0 w-full flex-1 overflow-hidden">
       <Sidebar
         visits={visits}
         loading={visitsLoading}
@@ -418,6 +427,8 @@ export default function App() {
               <IconSettings size={16} stroke={1.8} className="text-slate-600" />
               <span>Settings</span>
             </button>
+
+            <AccountMenu email={USER_EMAIL} />
           </div>
         </header>
 
@@ -684,6 +695,7 @@ export default function App() {
           </main>
         ) : null}
       </div>
+    </div>
 
       <SettingsModal
         open={settingsOpen}

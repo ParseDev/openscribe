@@ -93,7 +93,7 @@ export default function SettingsModal({
       const updated = await updateSettings(buildPayload());
       setApiKey("");
       onSaved?.(updated);
-      setFeedback({ type: "ok", text: "Settings saved to local SQLite." });
+      setFeedback({ type: "ok", text: "Settings saved." });
     } catch (err) {
       setFeedback({ type: "error", text: err.message || "Could not save settings." });
     } finally {
@@ -309,7 +309,7 @@ export default function SettingsModal({
                 />
                 <p className="mt-1.5 flex items-start gap-1.5 text-[12px] leading-snug text-slate-500">
                   <IconLock size={13} stroke={1.9} className="mt-0.5 shrink-0 text-success" />
-                  <span>The key is stored in local SQLite and sent only to the provider you select.</span>
+                  <span>Encrypted at rest. Sent only to the provider you choose.</span>
                 </p>
               </>
             ) : (
