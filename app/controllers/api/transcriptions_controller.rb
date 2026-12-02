@@ -20,10 +20,16 @@ module Api
       # visit never costs a transcription.
       visit = Current.user.visits.find(params[:visit_id]) if params[:visit_id].present?
 
-      gateway = LlmGateway.from_settings(Current.user)
-      text = gateway.transcribe(file.tempfile.path, filename: file.original_filename.presence || "audio.webm")
+      transcriber = Transcription.from_settings(Current.user)
+      transcribed = transcriber.transcribe(file.tempfile.path,
+                                           filename: file.original_filename.presence || "audio.webm",
+                                           language: params[:language].presence)
+      text = transcribed.respond_to?(:text) ? transcribed.text.to_s : transcribed.to_s
 
       result = { text: text }
+      if transcribed.respond_to?(:duration_seconds) && transcribed.duration_seconds
+        result[:duration_seconds] = transcribed.duration_seconds
+      end
       if visit
         visit.with_lock do
           visit.update!(transcript: [visit.transcript.presence, text.presence].compact.join("\n\n").strip)
@@ -36,7 +42,7 @@ module Api
       render json: { error: "Visit not found." }, status: :not_found
     rescue ActiveRecord::RecordInvalid => e
       render json: { error: e.record.errors.full_messages.join(", ") }, status: :unprocessable_entity
-    rescue LlmGateway::Error => e
+    rescue ProviderError => e
       render json: { error: e.message }, status: :unprocessable_entity
     rescue ActionController::ParameterMissing
       render json: { error: "multipart field 'audio' required" }, status: :unprocessable_entity

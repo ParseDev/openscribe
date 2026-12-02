@@ -160,4 +160,59 @@ class ApiVisitsTest < ActionDispatch::IntegrationTest
     end
     assert_equal "Existing content.", visit.reload.note_sections.first["markdown"]
   end
+
+  test "generation streams a real RubyLLM response through SectionParser and saves the model" do
+    Setting.put(@user, "llm.provider", "anthropic")
+    Setting.put(@user, "llm.model", "claude-sonnet-4-5")
+    Setting.put(@user, "llm.api_key", "sk-ant-user-one")
+    deltas = ["## Subj", "ective\nCough for ten days.\n", "\n## Plan\n- Fluids\n"]
+    events = deltas.map { |text| { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: text } } }
+    stub_request(:post, "https://api.anthropic.com/v1/messages")
+      .with(headers: { "x-api-key" => "sk-ant-user-one" }) { |request|
+        body = JSON.parse(request.body)
+        body["model"].start_with?("claude-sonnet-4-5") && body["stream"] == true &&
+          body["messages"].to_s.include?(visits(:with_transcript).transcript.to_s[0, 20])
+      }
+      .to_return(status: 200, headers: { "Content-Type" => "text/event-stream" },
+                 body: sse_body(
+                   { type: "message_start", message: { id: "m", model: "claude-sonnet-4-5", usage: { input_tokens: 120, output_tokens: 0 } } },
+                   *events,
+                   { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 15 } },
+                   { type: "message_stop" }
+                 ))
+
+    usage = []
+    callback = ->(event) { usage << event.payload }
+    visit = visits(:with_transcript)
+    ActiveSupport::Notifications.subscribed(callback, "openscribe.llm_usage") do
+      post "/api/visits/#{visit.id}/generate"
+    end
+    assert_response :success
+
+    frames = response.body.split("\n\n").map do |frame|
+      name = frame[/^event: (.+)$/, 1]
+      [name, JSON.parse(frame[/^data: (.+)$/, 1])]
+    end
+    assert_equal [["section_start", { "key" => "subjective", "title" => "Subjective" }]], frames.select { |n, _| n == "section_start" }.first(1)
+    assert_equal %w[subjective plan], frames.select { |n, _| n == "section_start" }.map { |_, d| d["key"] }
+    assert_equal "Cough for ten days.", frames.select { |n, d| n == "delta" && d["key"] == "subjective" }.map { |_, d| d["text"] }.join.strip
+    assert_equal ["done", { "model" => "claude-sonnet-4-5" }], frames.last
+
+    visit.reload
+    assert_equal "claude-sonnet-4-5", visit.model_used
+    assert_equal %w[subjective plan], visit.note_sections.map { |s| s["key"] }
+    assert_equal [{ provider: "anthropic", model: "claude-sonnet-4-5", input_tokens: 120, output_tokens: 15, user_id: @user.id }],
+                 usage.map { |payload| payload.slice(:provider, :model, :input_tokens, :output_tokens, :user_id) }
+  end
+
+  test "a provider failure mid-stream becomes an error event without the upstream body" do
+    Setting.put(@user, "llm.api_key", "sk-user")
+    Setting.put(@user, "llm.model", "gpt-4o-mini")
+    stub_request(:post, "https://api.openai.com/v1/responses")
+      .to_return(status: 429, body: '{"error":{"message":"quota for sk-user exceeded"}}')
+    post "/api/visits/#{visits(:with_transcript).id}/generate"
+    assert_includes response.body, "event: error"
+    assert_includes response.body, "HTTP 429"
+    refute_includes response.body, "sk-user"
+  end
 end

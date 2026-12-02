@@ -22,10 +22,41 @@ module ActiveSupport
     # for LlmGateway.from_settings for the duration of the block.
     def with_gateway(fake)
       original = LlmGateway.method(:from_settings)
-      LlmGateway.define_singleton_method(:from_settings) { |*| fake }
+      LlmGateway.define_singleton_method(:from_settings) { |*, **| fake }
       yield
     ensure
       LlmGateway.define_singleton_method(:from_settings, original)
+    end
+
+    # Same for the speech-to-text adapter built by Transcription.from_settings.
+    def with_transcriber(fake)
+      original = Transcription.method(:from_settings)
+      Transcription.define_singleton_method(:from_settings) { |*, **| fake }
+      yield
+    ensure
+      Transcription.define_singleton_method(:from_settings, original)
+    end
+
+    # Clears every OPENSCRIBE_* managed setting for the block, then applies
+    # the given ones.
+    def with_managed(values = {})
+      cleared = ManagedSettings::ENV_VARS.values.to_h { |var| [var, nil] }
+      with_env(cleared.merge(values)) { yield }
+    end
+
+    # Server-sent events body for stubbed providers.
+    def sse_body(*events)
+      events.map { |event| event.is_a?(String) ? "data: #{event}\n\n" : "data: #{::JSON.generate(event)}\n\n" }.join
+    end
+
+    def openai_responses_stream(*deltas, input_tokens: 12, output_tokens: 7)
+      events = deltas.map do |delta|
+        { type: "response.output_text.delta", output_index: 0, content_index: 0, delta: delta }
+      end
+      events << { type: "response.completed",
+                  response: { id: "resp_1", model: "gpt-4o-mini", status: "completed", output: [],
+                              usage: { input_tokens: input_tokens, output_tokens: output_tokens } } }
+      sse_body(*events)
     end
   end
 end

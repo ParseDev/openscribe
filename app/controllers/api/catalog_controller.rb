@@ -1,9 +1,17 @@
 module Api
   class CatalogController < ApplicationController
     def show
-      providers = LlmCatalog.as_json.select { |key, _| LlmGateway.provider_available?(key.to_s) }
+      user = Current.user
+      resolver = ProviderResolver.current
+      providers = LlmCatalog.as_json(resolver.llm_providers(user))
+      providers.each { |key, entry| entry["models"] = resolver.llm_models(user, key) }
+      stt = Transcription.as_json(resolver.stt_providers(user))
+      stt.each { |key, entry| entry["models"] = resolver.stt_models(user, key) }
+
       render json: {
         providers: providers,
+        stt_providers: stt,
+        managed: ManagedSettings.fields,
         templates: NoteTemplates::TEMPLATES.transform_values { |t| { "label" => t["label"], "sections" => t["sections"] } }
       }
     end

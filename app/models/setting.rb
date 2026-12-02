@@ -1,10 +1,14 @@
-# Per-account key/value settings. Values (including the provider API key) are
+# Per-account key/value settings. Values (including provider API keys) are
 # encrypted at rest with Active Record encryption.
+#
+# Keys: llm.provider, llm.model, llm.api_key, llm.base_url, llm.template,
+# stt.provider, stt.model, stt.api_key, stt.base_url (and the legacy
+# llm.transcription_model, read as the speech-to-text model when no stt.model
+# is stored).
 class Setting < ApplicationRecord
   DEFAULTS = {
     "llm.provider" => "openai",
-    "llm.template" => "soap",
-    "llm.transcription_model" => "whisper-1"
+    "llm.template" => "soap"
   }.freeze
 
   belongs_to :user
@@ -29,29 +33,40 @@ class Setting < ApplicationRecord
     end
   end
 
-  # Every stored value for a user, with defaults filled in.
+  # Every value the account stored, with defaults filled in. Administrator
+  # managed values are applied by ProviderResolver, not here.
   def self.values_for(user)
     DEFAULTS.merge(user.settings.pluck(:key, :value).to_h.compact)
   end
 
-  # What the API may return: the raw key is NEVER exposed.
-  def self.safe_view(user)
-    values = values_for(user)
+  # What the API may return: raw keys are NEVER exposed.
+  def self.safe_view(user, resolver: ProviderResolver.current)
+    stored = values_for(user)
+    managed = ManagedSettings.values
+    llm = resolver.llm_config(user)
+    stt = resolver.stt_config(user)
     {
-      "provider" => values["llm.provider"],
-      "model" => values["llm.model"],
-      "base_url" => public_base_url(values["llm.base_url"]),
-      "template" => values["llm.template"],
-      "transcription_model" => values["llm.transcription_model"],
-      "api_key_set" => values["llm.api_key"].present?
+      "provider" => llm.provider,
+      "model" => managed["llm.model"] || stored["llm.model"],
+      "base_url" => public_base_url(llm.base_url),
+      "template" => stored["llm.template"],
+      "api_key_set" => llm.api_key.present?,
+      "stt_provider" => stt.provider,
+      "stt_model" => managed["stt.model"] || stored["stt.model"] || stored["llm.transcription_model"],
+      "stt_base_url" => public_base_url(managed["stt.base_url"] || stored["stt.base_url"]),
+      "stt_api_key_set" => (managed["stt.api_key"] || stored["stt.api_key"]).present?,
+      "stt_uses_llm_key" => stt.reuses_llm_key == true,
+      # Kept for older clients: the effective speech-to-text model.
+      "transcription_model" => stt.model,
+      "managed" => ManagedSettings.fields
     }
   end
 
   def self.public_base_url(url)
     url = url.presence
-    LlmGateway.validate_base_url_format!(url) if url
+    NetworkGuard.validate_base_url_format!(url) if url
     url
-  rescue LlmGateway::Error
+  rescue ProviderError
     nil
   end
   private_class_method :public_base_url

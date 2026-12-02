@@ -46,3 +46,5 @@ end
 gem "vite_rails", "~> 3.11"
 
 gem "webmock", "~> 4.0", group: :test
+
+gem "ruby_llm", "~> 2.2"

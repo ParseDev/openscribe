@@ -62,11 +62,13 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
     gateway.define_singleton_method(:stream_chat) { |**, &blk| called = true; blk.call("## Plan\nStolen\n") }
     gateway.define_singleton_method(:transcribe) { |*, **| called = true; "Injected text" }
     with_gateway(gateway) do
-      post "/api/visits/#{@foreign.id}/generate"
-      assert_response :not_found
+      with_transcriber(gateway) do
+        post "/api/visits/#{@foreign.id}/generate"
+        assert_response :not_found
 
-      post "/api/transcribe", params: { audio: audio, visit_id: @foreign.id }
-      assert_response :not_found
+        post "/api/transcribe", params: { audio: audio, visit_id: @foreign.id }
+        assert_response :not_found
+      end
     end
     assert_not called, "the provider is never called for a foreign visit"
 
@@ -119,9 +121,9 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
     Setting.put(@user, "llm.api_key", "sk-user-one")
     Setting.put(@other, "llm.provider", "anthropic")
     Setting.put(@other, "llm.api_key", "sk-user-two")
-    stub = stub_request(:post, "https://api.openai.com/v1/chat/completions")
+    stub = stub_request(:post, "https://api.openai.com/v1/responses")
       .with(headers: { "authorization" => "Bearer sk-user-one" })
-      .to_return(status: 200, body: "data: {\"choices\":[{\"delta\":{\"content\":\"## Plan\\nRest\"}}]}\n\ndata: [DONE]\n\n")
+      .to_return(status: 200, body: openai_responses_stream("## Plan\nRest"))
 
     sign_in_as @user
     post "/api/visits/#{visits(:with_transcript).id}/generate"
@@ -141,7 +143,7 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
     sign_in_as @user
     gateway = Object.new
     gateway.define_singleton_method(:transcribe) { |*, **| "ok" }
-    with_gateway(gateway) do
+    with_transcriber(gateway) do
       30.times do
         post "/api/transcribe", params: { audio: audio }
         assert_response :success
@@ -174,7 +176,7 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
     visits(:one).update!(transcript: "a" * 59_995)
     gateway = Object.new
     gateway.define_singleton_method(:transcribe) { |*, **| "more words" }
-    with_gateway(gateway) do
+    with_transcriber(gateway) do
       post "/api/transcribe", params: { audio: audio, visit_id: visits(:one).id }
     end
     assert_response :unprocessable_entity
