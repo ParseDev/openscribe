@@ -1,0 +1,34 @@
+# Single-host deployment: Rails app + Caddy (automatic TLS).
+# Usage: cp deploy/.env.example .env, edit, then `docker compose up -d --build`.
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      RAILS_ENV: production
+      RAILS_MAX_THREADS: "10"
+    volumes:
+      - storage:/rails/storage
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-H", "X-Forwarded-Proto: https", "http://localhost:3000/up"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+volumes:
+  storage:
+  caddy_data:
+  caddy_config:

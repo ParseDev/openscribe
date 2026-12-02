@@ -1,0 +1,13 @@
+.git
+/.bundle
+/.env*
+/log/*
+/tmp/*
+/storage/*
+/node_modules
+/public/vite*
+/test
+/scripts/shots
+Dockerfile
+docker-compose.yml
+deploy

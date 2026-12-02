@@ -1,0 +1,6 @@
+#!/bin/bash -e
+# Prepare (create/migrate/seed) the SQLite database before booting the server.
+if [ "${@: -4:1}" == "server" ] || [ "$2" == "server" ]; then
+  ./bin/rails db:prepare
+fi
+exec "${@}"
