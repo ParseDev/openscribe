@@ -1,6 +1,11 @@
 require "test_helper"
 
 class ApiTranscriptionsTest < ActionDispatch::IntegrationTest
+  setup do
+    @user = users(:one)
+    sign_in_as @user
+  end
+
   test "transcribe appends to visit transcript" do
     visit = visits(:one)
     fake = Class.new do

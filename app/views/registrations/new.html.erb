@@ -1,0 +1,37 @@
+<% content_for :title, "Create account" %>
+<h1>Create your account</h1>
+<p class="lede">Your visits and settings stay private to your account.</p>
+
+<% error = @error || flash[:alert] %>
+<% if error.present? %>
+  <div class="alert" role="alert"><%= error %></div>
+<% end %>
+
+<%= form_with model: @user, url: signup_path, method: :post, local: true do |form| %>
+  <% email_errors = @user.errors[:email_address] %>
+  <div class="field">
+    <%= form.label :email_address, "Email" %>
+    <%= form.email_field :email_address, required: true, autofocus: true, autocomplete: "username",
+                         maxlength: 254, "aria-invalid": email_errors.any?,
+                         "aria-describedby": ("email-error" if email_errors.any?) %>
+    <% if email_errors.any? %>
+      <p class="field-error" id="email-error"><%= email_errors.first %></p>
+    <% end %>
+  </div>
+  <% password_errors = @user.errors[:password] %>
+  <div class="field">
+    <%= form.label :password, "Password" %>
+    <%= form.password_field :password, value: nil, required: true, autocomplete: "new-password",
+                            minlength: User::PASSWORD_MIN_LENGTH, maxlength: 72,
+                            "aria-invalid": password_errors.any?,
+                            "aria-describedby": (password_errors.any? ? "password-error" : "password-hint") %>
+    <% if password_errors.any? %>
+      <p class="field-error" id="password-error"><%= password_errors.first %></p>
+    <% else %>
+      <p class="hint" id="password-hint">At least <%= User::PASSWORD_MIN_LENGTH %> characters.</p>
+    <% end %>
+  </div>
+  <%= form.submit "Create account", class: "button" %>
+<% end %>
+
+<p class="switch">Already have an account? <%= link_to "Log in", login_path %></p>

@@ -1,6 +1,7 @@
 require_relative "boot"
 
 require "rails"
+require "ipaddr"
 # Pick the frameworks you want:
 require "active_model/railtie"
 require "active_job/railtie"
@@ -38,5 +39,30 @@ module Openscribe
 
     # Don't generate system test files.
     config.generators.system_tests = nil
+
+    # Active Record encryption (settings values, including provider API keys).
+    # Production must supply real keys; generate them with
+    # `bin/rails db:encryption:init`. Development and test use fixed fake keys.
+    encryption_env = {
+      primary_key: "ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY",
+      deterministic_key: "ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY",
+      key_derivation_salt: "ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT"
+    }
+    missing = encryption_env.values.select { |name| ENV[name].blank? }
+    if missing.any? && Rails.env.production? && ENV["SECRET_KEY_BASE_DUMMY"].blank?
+      raise "Missing #{missing.join(", ")}. Generate values with `bin/rails db:encryption:init` " \
+            "and set them in the environment (see deploy/.env.example)."
+    end
+    encryption_env.each do |setting, name|
+      config.active_record.encryption.public_send(
+        "#{setting}=", ENV[name].presence || "openscribe-insecure-#{Rails.env}-#{setting}-not-a-secret"
+      )
+    end
+
+    # Behind Caddy in Docker, requests arrive from private bridge addresses.
+    # Trust those hops so request.remote_ip is the real client address.
+    config.action_dispatch.trusted_proxies = [
+      "127.0.0.0/8", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"
+    ].map { |range| IPAddr.new(range) }
   end
 end

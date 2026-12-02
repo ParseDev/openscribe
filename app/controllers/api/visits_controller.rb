@@ -2,10 +2,17 @@ module Api
   class VisitsController < ApplicationController
     include ActionController::Live
 
+    # ActionController::Live runs actions in a child thread and Current is
+    # reset when the parent request finishes, which can happen while a note is
+    # still streaming. Capture the user up front and never read Current after.
+    before_action :set_user
     before_action :set_visit, only: %i[show update destroy generate]
+    rate_limit to: 30, within: 1.hour, only: :generate, name: "generate",
+               by: -> { @user.id }, store: rate_limit_store,
+               with: -> { render_rate_limited_json }
 
     def index
-      scope = Visit.order(occurred_at: :desc)
+      scope = @user.visits.order(occurred_at: :desc)
       if params[:q].present?
         q = "%#{Visit.sanitize_sql_like(params[:q].downcase)}%"
         scope = scope.where(
@@ -21,7 +28,7 @@ module Api
     end
 
     def create
-      visit = Visit.new(visit_params)
+      visit = @user.visits.new(visit_params)
       visit.save!
       render json: payload(visit), status: :created
     rescue ActiveRecord::RecordInvalid => e
@@ -52,11 +59,11 @@ module Api
       end
 
       begin
-        gateway = LlmGateway.from_settings
+        gateway = LlmGateway.from_settings(@user)
       rescue LlmGateway::Error => e
         return render json: { errors: [e.message] }, status: :unprocessable_entity
       end
-      template_key = params[:template].presence || @visit.note&.dig("template").presence || Setting.get("llm.template")
+      template_key = params[:template].presence || @visit.note&.dig("template").presence || Setting.get(@user, "llm.template")
       section_key = params[:section_key].presence
 
       response.headers["Content-Type"] = "text/event-stream"
@@ -120,8 +127,12 @@ module Api
 
     private
 
+    def set_user
+      @user = Current.user
+    end
+
     def set_visit
-      @visit = Visit.find(params[:id])
+      @visit = @user.visits.find(params[:id])
     end
 
     def visit_params

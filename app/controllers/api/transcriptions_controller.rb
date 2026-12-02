@@ -2,6 +2,10 @@ module Api
   class TranscriptionsController < ApplicationController
     MAX_BYTES = 25.megabytes
 
+    rate_limit to: 30, within: 1.hour, only: :create, name: "transcribe",
+               by: -> { Current.user.id }, store: rate_limit_store,
+               with: -> { render_rate_limited_json }
+
     def create
       file = params.require(:audio)
       unless file.is_a?(ActionDispatch::Http::UploadedFile)
@@ -12,11 +16,15 @@ module Api
                       status: :unprocessable_entity
       end
 
-      gateway = LlmGateway.from_settings
+      # Resolve the visit before calling the provider so a foreign or missing
+      # visit never costs a transcription.
+      visit = Current.user.visits.find(params[:visit_id]) if params[:visit_id].present?
+
+      gateway = LlmGateway.from_settings(Current.user)
       text = gateway.transcribe(file.tempfile.path, filename: file.original_filename.presence || "audio.webm")
 
       result = { text: text }
-      if params[:visit_id].present? && (visit = Visit.find_by(id: params[:visit_id]))
+      if visit
         visit.with_lock do
           visit.update!(transcript: [visit.transcript.presence, text.presence].compact.join("\n\n").strip)
         end
@@ -24,6 +32,10 @@ module Api
       end
 
       render json: result
+    rescue ActiveRecord::RecordNotFound
+      render json: { error: "Visit not found." }, status: :not_found
+    rescue ActiveRecord::RecordInvalid => e
+      render json: { error: e.record.errors.full_messages.join(", ") }, status: :unprocessable_entity
     rescue LlmGateway::Error => e
       render json: { error: e.message }, status: :unprocessable_entity
     rescue ActionController::ParameterMissing

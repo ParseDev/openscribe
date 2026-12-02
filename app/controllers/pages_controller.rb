@@ -1,4 +1,6 @@
 class PagesController < ApplicationController
+  allow_unauthenticated_access only: :landing
+
   content_security_policy(only: :app) do |policy|
     policy.default_src :none
     policy.base_uri :none

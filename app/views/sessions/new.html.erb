@@ -1,0 +1,23 @@
+<% content_for :title, "Log in" %>
+<h1>Log in</h1>
+<p class="lede">Welcome back. Log in to open your workspace.</p>
+
+<% error = @error || flash[:alert] %>
+<% if error.present? %>
+  <div class="alert" role="alert"><%= error %></div>
+<% end %>
+
+<%= form_with url: login_path, method: :post, local: true do |form| %>
+  <div class="field">
+    <%= form.label :email_address, "Email" %>
+    <%= form.email_field :email_address, value: @email_address, required: true, autofocus: true,
+                         autocomplete: "username", maxlength: 254 %>
+  </div>
+  <div class="field">
+    <%= form.label :password, "Password" %>
+    <%= form.password_field :password, required: true, autocomplete: "current-password", maxlength: 72 %>
+  </div>
+  <%= form.submit "Log in", class: "button" %>
+<% end %>
+
+<p class="switch">New to OpenScribe? <%= link_to "Create an account", signup_path %></p>

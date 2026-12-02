@@ -12,6 +12,7 @@ class PagesTest < ActionDispatch::IntegrationTest
   end
 
   test "app page mounts the React SPA with Vite assets and fonts" do
+    sign_in_as users(:one)
     get "/app"
     assert_response :success
     assert_includes response.body, 'id="openscribe-app"'
@@ -23,5 +24,15 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_includes csp, "frame-ancestors 'none'"
     assert_includes csp, "script-src 'self'"
     refute_includes csp, "'unsafe-inline'"
+    assert_includes response.body, '<meta name="openscribe-user-email" content="one@example.com">'
+    assert_includes response.body, '<meta name="openscribe-hosted" content="false">'
+  end
+
+  test "app page flags hosted mode" do
+    sign_in_as users(:one)
+    with_env("HOSTED" => "true") do
+      get "/app"
+    end
+    assert_includes response.body, '<meta name="openscribe-hosted" content="true">'
   end
 end

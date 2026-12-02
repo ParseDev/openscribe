@@ -16,6 +16,11 @@ class FakeGateway
 end
 
 class ApiVisitsTest < ActionDispatch::IntegrationTest
+  setup do
+    @user = users(:one)
+    sign_in_as @user
+  end
+
   test "index lists newest first with summaries" do
     get "/api/visits"
     assert_response :success
@@ -114,8 +119,8 @@ class ApiVisitsTest < ActionDispatch::IntegrationTest
   end
 
   test "generate returns 422 json when settings lack api key" do
-    Setting.put("llm.provider", "openai")
-    Setting.put("llm.api_key", nil)
+    Setting.put(@user, "llm.provider", "openai")
+    Setting.put(@user, "llm.api_key", nil)
     post "/api/visits/#{visits(:with_transcript).id}/generate"
     assert_response :unprocessable_entity
     body = JSON.parse(response.body)
