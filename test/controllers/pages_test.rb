@@ -1,14 +1,15 @@
 require "test_helper"
 
 class PagesTest < ActionDispatch::IntegrationTest
-  test "landing page renders with GitHub and Install CTAs" do
+  test "landing page renders sign-up, GitHub and self-host links" do
     get "/"
     assert_response :success
     assert_includes response.body, "OpenScribe"
     assert_includes response.body, "https://github.com/ParseDev/openscribe"
     assert_includes response.body, "bin/setup"
     assert_includes response.body, "bin/dev"
-    assert_includes response.body, 'href="/app"'
+    assert_includes response.body, 'href="/signup"'
+    assert_includes response.body, 'href="/login"'
   end
 
   test "app page mounts the React SPA with Vite assets and fonts" do

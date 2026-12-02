@@ -1,920 +1,296 @@
-<!DOCTYPE html>
+<%
+  signed_in = respond_to?(:authenticated?) && authenticated?
+  repo_url = "https://github.com/ParseDev/openscribe"
+%><!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>OpenScribe — Open-source AI medical scribe</title>
+  <title>OpenScribe, the open-source AI medical scribe</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <meta name="description" content="OpenScribe is a self-hosted AI medical scribe. Turn a visit transcript into a structured Markdown note using your chosen model.">
+  <meta name="description" content="OpenScribe turns a patient visit into a draft clinical note with the model you choose. MIT licensed and self-hostable.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <style>
     :root {
-      --ink: #182420;
-      --ink-muted: #4b5a55;
-      --ink-subtle: #6b7a75;
-      --deep: #0a1229;
-      --deep2: #0e1a36;
-      --paper: #fffdf9;
-      --muted: #f7f2ea;
-      --line: #e9edf5;
-      --line-dark: rgba(255, 255, 255, 0.1);
-      --primary: #1e40af;
-      --primary-hover: #2563eb;
-      --sky: #6ea8ff;
-      --sky-soft: #cfe0ff;
-      --accent: #f2a65e;
-      --success: #2d6a4f;
-      --success-soft: #6fc59b;
+      --page: #ffffff;
+      --scrub: #e7f0eb;      /* pale scrub green, the hero band */
+      --scrub-deep: #2e6a5b; /* speaker names, section titles */
+      --ink: #1b2b27;        /* deep green ink for text */
+      --ink-soft: #52615c;
+      --rule: #d5ded9;
+      --pen: #2341b8;        /* ballpoint blue, the only button color */
+      --pen-hover: #1a3296;
+      --marker: #ffe45c;     /* highlighter: links speech to note */
+      --code-bg: #f3f6f4;
+      --sans: "Schibsted Grotesk", system-ui, sans-serif;
+      --mono: "IBM Plex Mono", ui-monospace, monospace;
     }
-
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    *, *::before, *::after { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
     body {
-      font-family: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
-      color: var(--ink);
-      background: var(--paper);
+      margin: 0; background: var(--page); color: var(--ink);
+      font-family: var(--sans); font-size: 18px; line-height: 1.6;
       -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-      line-height: 1.55;
     }
-    a { color: inherit; text-decoration: none; }
-    code, pre {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    a { color: var(--pen); text-underline-offset: 3px; }
+    a:focus-visible, button:focus-visible { outline: 3px solid var(--pen); outline-offset: 3px; border-radius: 6px; }
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
+    code, pre { font-family: var(--mono); }
+
+    /* Nav */
+    .nav { display: flex; align-items: center; gap: 32px; height: 76px; }
+    .wordmark { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 21px; letter-spacing: -0.02em; color: var(--ink); text-decoration: none; }
+    .wordmark svg { flex: none; }
+    .nav-links { display: flex; gap: 28px; margin-left: auto; }
+    .nav-links a, .nav-login { color: var(--ink); text-decoration: none; font-size: 16px; font-weight: 500; }
+    .nav-links a:hover, .nav-login:hover { text-decoration: underline; }
+    .nav-auth { display: flex; align-items: center; gap: 20px; }
+
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 22px; border-radius: 999px; font: 600 16px/1 var(--sans); text-decoration: none; border: 1.5px solid transparent; cursor: pointer; transition: background-color .15s; }
+    .btn-small { height: 40px; padding: 0 18px; font-size: 15px; }
+    .btn-pen { background: var(--pen); color: #fff; }
+    .btn-pen:hover { background: var(--pen-hover); }
+    .btn-line { border-color: var(--ink); color: var(--ink); background: transparent; }
+    .btn-line:hover { background: rgba(27, 43, 39, .06); }
+
+    /* Hero */
+    .hero { background: var(--scrub); padding: 72px 0 96px; }
+    .hero-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; }
+    h1 { margin: 0; font-weight: 800; font-size: clamp(44px, 6.3vw, 92px); line-height: .96; letter-spacing: -0.045em; }
+    h1 span { display: block; }
+    .hero-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px 48px; align-items: start; }
+    .hero-copy p { margin: 0; color: var(--ink-soft); max-width: 52ch; }
+    .hero-copy .hero-small { grid-column: 1 / -1; margin-top: -8px; }
+    .hero-ctas { display: flex; flex-wrap: wrap; gap: 12px; }
+    .hero-small { font-size: 15px; }
+
+    /* The demo: a visit on the left, the note being written on the right */
+    .demo { margin-top: 64px; background: var(--page); border: 1px solid var(--rule); border-radius: 18px; display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; box-shadow: 0 30px 60px -30px rgba(27, 60, 50, .35); }
+    .demo-col { padding: 28px 32px 32px; min-width: 0; }
+    .demo-col + .demo-col { border-left: 1px solid var(--rule); }
+    .demo-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; min-height: 32px; }
+    .demo-head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink-soft); letter-spacing: 0; }
+    .replay { font: 500 14px var(--sans); color: var(--pen); background: none; border: 0; padding: 6px 8px; cursor: pointer; visibility: hidden; }
+    .replay.show { visibility: visible; }
+    .line { margin: 0 0 14px; font-size: 16px; line-height: 1.65; }
+    .who { display: block; font-weight: 700; font-size: 14px; color: var(--scrub-deep); }
+    mark {
+      color: inherit; padding: 1px 0; border-radius: 3px;
+      background: linear-gradient(var(--marker), var(--marker)) no-repeat 0 0 / 0% 100%;
+      transition: background-size .55s ease-out;
+    }
+    mark.on { background-size: 100% 100%; }
+    .sec { margin: 0 0 18px; }
+    .sec h3 { margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--scrub-deep); letter-spacing: 0; }
+    .sec p { margin: 0; font-size: 16px; line-height: 1.6; min-height: 1.6em; }
+    .sec p.live { background: linear-gradient(var(--marker), var(--marker)) no-repeat 0 100% / 100% 0.35em; }
+    .caret { display: inline-block; width: 2px; height: 1.05em; margin-left: 1px; vertical-align: -0.15em; background: var(--ink); animation: blink 1s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+    .demo-foot { margin-top: 8px; font-size: 14px; color: var(--ink-soft); }
+
+    /* Sections */
+    section.block { padding: 120px 0; }
+    section.block + section.block { border-top: 1px solid var(--rule); }
+    h2.big { margin: 0 0 20px; font-size: clamp(34px, 4.6vw, 56px); line-height: 1.02; letter-spacing: -0.035em; font-weight: 800; max-width: 18ch; }
+    .lede { margin: 0 0 56px; color: var(--ink-soft); max-width: 58ch; }
+
+    /* What it does: a chart-style field list, not a card grid */
+    .fields { margin: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); border-top: 2px solid var(--ink); }
+    .fields dt, .fields dd { padding: 22px 0; border-bottom: 1px solid var(--rule); margin: 0; }
+    .fields dt { font-weight: 700; padding-right: 24px; }
+    .fields dd { color: var(--ink-soft); max-width: 62ch; }
+
+    /* Self-host */
+    .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 64px; align-items: start; }
+    ol.steps { list-style: none; counter-reset: step; margin: 0 0 32px; padding: 0; }
+    ol.steps li { counter-increment: step; position: relative; padding: 0 0 22px 52px; }
+    ol.steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid var(--ink); display: grid; place-items: center; font-weight: 700; font-size: 15px; }
+    ol.steps code, .fields code, .lede code, .after-term code { overflow-wrap: anywhere; font-size: .86em; background: var(--code-bg); padding: 2px 6px; border-radius: 5px; }
+    .term { background: var(--ink); color: #e8f0ec; border-radius: 16px; overflow: hidden; }
+    .term-bar { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px 12px 20px; border-bottom: 1px solid rgba(255,255,255,.12); font-size: 14px; color: #a9bcb4; }
+    .term-bar button { font: 500 14px var(--sans); color: #fff; background: rgba(255,255,255,.1); border: 0; border-radius: 999px; padding: 7px 14px; cursor: pointer; }
+    .term-bar button:hover { background: rgba(255,255,255,.18); }
+    .term pre { margin: 0; padding: 20px; font-size: 14.5px; line-height: 1.75; overflow-x: auto; white-space: pre; }
+    .term .p { color: var(--marker); user-select: none; }
+    .term .c { color: #8da69c; }
+    .after-term { margin-top: 20px; font-size: 16px; color: var(--ink-soft); }
+
+    /* Developers */
+    .code-card { background: var(--code-bg); border: 1px solid var(--rule); border-radius: 16px; min-width: 0; }
+    .code-card pre { margin: 0; padding: 22px 24px; font-size: 14px; line-height: 1.7; overflow-x: auto; white-space: pre; color: var(--ink); }
+    .events { margin: 0; padding: 0; list-style: none; border-top: 2px solid var(--ink); }
+    .events li { padding: 16px 0; border-bottom: 1px solid var(--rule); color: var(--ink-soft); font-size: 16px; }
+    .events code { color: var(--ink); font-weight: 500; font-size: 15px; }
+
+    /* Caution */
+    .caution { background: var(--scrub); }
+    .caution .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 64px; }
+    .caution p { margin: 0 0 16px; max-width: 56ch; }
+
+    footer { padding: 48px 0 64px; border-top: 1px solid var(--rule); font-size: 15px; color: var(--ink-soft); }
+    footer .wrap { display: flex; flex-wrap: wrap; gap: 24px 40px; align-items: center; }
+    footer nav { display: flex; flex-wrap: wrap; gap: 24px; margin-left: auto; }
+    footer a { color: var(--ink); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+
+    @media (max-width: 960px) {
+      .nav-links { display: none; }
+      .nav-auth { margin-left: auto; }
+      .split, .caution .wrap, .hero-copy { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+      .hero-copy { gap: 24px; }
+      .hero-copy .hero-small { margin-top: -12px; }
+      .demo { grid-template-columns: minmax(0, 1fr); }
+      .demo-col + .demo-col { border-left: 0; border-top: 1px solid var(--rule); }
     }
-
-    .wrap {
-      max-width: 1120px;
-      margin: 0 auto;
-      padding: 0 24px;
-    }
-
-    /* Dark hero band */
-    .hero-band {
-      background: var(--deep);
-      color: #fffdf9;
-      border-bottom: 1px solid var(--line-dark);
-    }
-
-    .nav-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      height: 68px;
-      border-bottom: 1px solid var(--line-dark);
-    }
-
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      font-size: 17px;
-      letter-spacing: -0.02em;
-      color: #fffdf9;
-    }
-
-    .brand-mark {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      background: var(--primary);
-      border: 1px solid rgba(110, 168, 255, 0.35);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      color: #fff;
-      flex-shrink: 0;
-    }
-
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 24px;
-      font-size: 14px;
-      color: #b7c5dc;
-    }
-
-    .nav-links a {
-      transition: color 140ms ease;
-    }
-
-    .nav-links a:hover {
-      color: #fffdf9;
-    }
-
-    .nav-app-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 7px 14px;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      background: var(--deep2);
-      color: #fffdf9 !important;
-      font-weight: 500;
-      font-size: 13.5px;
-      transition: border-color 140ms ease, background 140ms ease;
-    }
-
-    .nav-app-btn:hover {
-      border-color: var(--sky);
-      background: #142449;
-    }
-
-    .hero-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-      gap: 56px;
-      align-items: center;
-      padding: 72px 0 84px;
-    }
-
-    .hero-grid > *,
-    .quickstart-grid > *,
-    .spec-grid > *,
-    .feature-grid > * {
-      min-width: 0;
-    }
-
-    .eyebrow {
-      display: inline-block;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
-      color: var(--accent);
-      margin-bottom: 18px;
-    }
-
-    .eyebrow-light {
-      color: #a9631c;
-    }
-
-    h1 {
-      font-size: clamp(36px, 4.8vw, 56px);
-      line-height: 1.04;
-      letter-spacing: -0.03em;
-      font-weight: 700;
-      color: #fffdf9;
-    }
-
-    .hero-sub {
-      margin-top: 20px;
-      font-size: 17.5px;
-      line-height: 1.62;
-      color: #b6c4dc;
-      max-width: 540px;
-    }
-
-    .hero-ctas {
-      margin-top: 32px;
-      display: flex;
-      gap: 12px;
-      flex-wrap: wrap;
-      align-items: center;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 11px 20px;
-      border-radius: 10px;
-      font-size: 14.5px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
-      cursor: pointer;
-    }
-
-    .btn-primary {
-      background: var(--primary);
-      color: #fff;
-      border: 1px solid rgba(110, 168, 255, 0.25);
-    }
-
-    .btn-primary:hover {
-      background: var(--primary-hover);
-    }
-
-    .btn-dark-ghost {
-      background: var(--deep2);
-      color: #fffdf9;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-    }
-
-    .btn-dark-ghost:hover {
-      border-color: var(--sky);
-      background: #142449;
-    }
-
-    .btn-light-ghost {
-      background: #fff;
-      color: var(--ink);
-      border: 1px solid var(--line);
-    }
-
-    .btn-light-ghost:hover {
-      border-color: #c2d2ee;
-      background: #fafbfe;
-    }
-
-    /* Hero product preview card */
-    .preview-card {
-      background: var(--deep2);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 14px;
-      overflow: hidden;
-      min-width: 0;
-      max-width: 100%;
-    }
-
-    .preview-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--line-dark);
-      font-size: 12px;
-      color: #9bb0d1;
-    }
-
-    .preview-endpoint {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      color: #dbe7fb;
-      font-size: 11.5px;
-    }
-
-    .preview-live {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      color: var(--success-soft);
-      font-weight: 500;
-      font-size: 11.5px;
-    }
-
-    .live-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 999px;
-      background: var(--success-soft);
-    }
-
-    .preview-body {
-      padding: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .preview-section {
-      background: rgba(10, 18, 41, 0.65);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 10px;
-      padding: 12px 14px;
-    }
-
-    .preview-section-active {
-      border-color: rgba(110, 168, 255, 0.45);
-    }
-
-    .preview-sec-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 6px;
-    }
-
-    .preview-sec-title {
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: var(--sky);
-    }
-
-    .preview-sec-text {
-      font-size: 13px;
-      line-height: 1.55;
-      color: #d7e2f4;
-    }
-
-    .preview-sec-list {
-      list-style: disc;
-      padding-left: 18px;
-      font-size: 13px;
-      line-height: 1.55;
-      color: #d7e2f4;
-    }
-
-    .preview-caret {
-      display: inline-block;
-      width: 2px;
-      height: 13px;
-      background: var(--sky);
-      vertical-align: -2px;
-      margin-left: 2px;
-    }
-
-    /* Sections on paper */
-    .section {
-      padding: 80px 0;
-    }
-
-    .section-muted {
-      background: var(--muted);
-      border-top: 1px solid var(--line);
-      border-bottom: 1px solid var(--line);
-    }
-
-    .section-header {
-      max-width: 640px;
-      margin-bottom: 44px;
-    }
-
-    h2 {
-      font-size: clamp(26px, 3.2vw, 36px);
-      line-height: 1.12;
-      letter-spacing: -0.025em;
-      font-weight: 700;
-      color: var(--ink);
-    }
-
-    .section-lead {
-      margin-top: 12px;
-      font-size: 16px;
-      color: var(--ink-muted);
-      line-height: 1.6;
-    }
-
-    .feature-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 18px;
-    }
-
-    .feature-card {
-      background: #fff;
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      padding: 24px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .icon-badge {
-      width: 36px;
-      height: 36px;
-      border-radius: 9px;
-      background: var(--muted);
-      border: 1px solid var(--line);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--primary);
-    }
-
-    .feature-card h3 {
-      font-size: 16px;
-      font-weight: 600;
-      letter-spacing: -0.015em;
-      color: var(--ink);
-    }
-
-    .feature-card p {
-      font-size: 14px;
-      line-height: 1.6;
-      color: var(--ink-muted);
-    }
-
-    .inline-code {
-      font-size: 12.5px;
-      background: var(--muted);
-      border: 1px solid var(--line);
-      padding: 1px 5px;
-      border-radius: 5px;
-      color: var(--ink);
-    }
-
-    /* Quickstart */
-    .quickstart-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-      gap: 48px;
-      align-items: start;
-    }
-
-    .steps-list {
-      list-style: none;
-      margin-top: 24px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .steps-list li {
-      display: flex;
-      gap: 14px;
-      align-items: flex-start;
-      font-size: 14.5px;
-      color: var(--ink-muted);
-    }
-
-    .step-num {
-      width: 24px;
-      height: 24px;
-      border-radius: 999px;
-      background: #fff;
-      border: 1px solid var(--line);
-      color: var(--ink);
-      font-size: 12px;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      margin-top: 1px;
-    }
-
-    .step-text strong {
-      color: var(--ink);
-      font-weight: 600;
-    }
-
-    .terminal-card {
-      background: var(--deep);
-      border: 1px solid rgba(10, 18, 41, 0.16);
-      border-radius: 14px;
-      overflow: hidden;
-      color: #e6edf7;
-    }
-
-    .terminal-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 11px 16px;
-      border-bottom: 1px solid var(--line-dark);
-      font-size: 12px;
-      color: #8ea3c6;
-    }
-
-    .copy-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: var(--deep2);
-      color: #dbe7fb;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 7px;
-      padding: 4px 10px;
-      font-size: 12px;
-      font-family: inherit;
-      font-weight: 500;
-      cursor: pointer;
-      transition: border-color 140ms ease, color 140ms ease;
-    }
-
-    .copy-btn:hover {
-      border-color: var(--sky);
-      color: #fff;
-    }
-
-    .terminal-pre {
-      padding: 20px 22px;
-      font-size: 13.5px;
-      line-height: 1.75;
-      overflow-x: auto;
-      color: #eef4ff;
-    }
-
-    .tok-prompt { color: var(--sky); user-select: none; }
-    .tok-comment { color: #7b93b8; }
-
-    /* Architecture / Contract two-col */
-    .spec-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 20px;
-    }
-
-    .spec-card {
-      background: #fff;
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      padding: 24px;
-    }
-
-    .spec-card h3 {
-      font-size: 16px;
-      font-weight: 600;
-      letter-spacing: -0.015em;
-      margin-bottom: 6px;
-    }
-
-    .spec-card p {
-      font-size: 14px;
-      color: var(--ink-muted);
-      margin-bottom: 16px;
-    }
-
-    .provider-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13.5px;
-    }
-
-    .provider-table th,
-    .provider-table td {
-      text-align: left;
-      padding: 10px 8px;
-      border-top: 1px solid var(--line);
-    }
-
-    .provider-table th {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.1em;
-      color: var(--ink-subtle);
-      font-weight: 600;
-      border-top: 0;
-      padding-top: 4px;
-    }
-
-    .provider-table td:first-child {
-      font-weight: 600;
-      color: var(--ink);
-    }
-
-    .provider-table td:last-child {
-      color: var(--ink-muted);
-    }
-
-    .schema-pre {
-      background: var(--muted);
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      padding: 16px;
-      font-size: 12.5px;
-      line-height: 1.65;
-      color: var(--ink);
-      overflow-x: auto;
-    }
-
-    /* Footer */
-    footer {
-      border-top: 1px solid var(--line);
-      padding: 32px 0 40px;
-      font-size: 13px;
-      color: var(--ink-subtle);
-    }
-
-    .footer-inner {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 20px;
-      flex-wrap: wrap;
-    }
-
-    .footer-links {
-      display: flex;
-      gap: 20px;
-    }
-
-    .footer-links a:hover {
-      color: var(--ink);
-    }
-
-    /* Responsive */
-    @media (max-width: 900px) {
-      .hero-grid,
-      .quickstart-grid,
-      .spec-grid {
-        grid-template-columns: 1fr;
-        gap: 36px;
-      }
-      .feature-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-      .hero-grid {
-        padding: 48px 0 56px;
-      }
-      .section {
-        padding: 56px 0;
-      }
-    }
-
     @media (max-width: 600px) {
-      .wrap {
-        padding: 0 18px;
-      }
-      .nav-links a.hide-sm {
-        display: none;
-      }
-      .nav-links {
-        gap: 12px;
-      }
-      .feature-grid {
-        grid-template-columns: 1fr;
-      }
-      .hero-ctas {
-        flex-direction: column;
-        align-items: stretch;
-      }
-      .btn {
-        width: 100%;
-      }
-      .preview-body {
-        padding: 14px;
-      }
-      .terminal-pre,
-      .schema-pre {
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-      }
+      body { font-size: 17px; }
+      .wrap { padding: 0 20px; }
+      .nav { height: 64px; gap: 16px; }
+      .nav-login { display: none; }
+      .hero { padding: 40px 0 56px; }
+      h1 { font-size: clamp(42px, 12.5vw, 56px); }
+      .demo { margin-top: 40px; border-radius: 14px; }
+      .demo-col { padding: 22px 20px 24px; }
+      section.block { padding: 80px 0; }
+      .fields { grid-template-columns: 1fr; }
+      .fields dt { border-bottom: 0; padding-bottom: 4px; }
+      .fields dd { padding-top: 0; }
+      .hero-ctas .btn { flex: 1 1 100%; }
+      footer nav { margin-left: 0; }
     }
-    @media (min-width: 360px) and (max-width: 600px) {
-      .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-      .feature-card { padding: 16px; }
-    }
-
     @media (prefers-reduced-motion: reduce) {
-      html { scroll-behavior: auto; }
+      mark { transition: none; }
+      .caret { animation: none; }
     }
   </style>
 </head>
 <body>
-  <div class="hero-band">
-    <div class="wrap">
-      <header class="nav-bar">
-        <a class="brand" href="/">
-          <span class="brand-mark" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>
-              <path d="M9 8h6"/>
-              <path d="M9 12h4"/>
-            </svg>
-          </span>
-          <span>OpenScribe</span>
-        </a>
-        <nav class="nav-links">
-          <a class="hide-sm" href="#features">Features</a>
-          <a class="hide-sm" href="#quickstart">Install</a>
-          <a class="hide-sm" href="https://github.com/ParseDev/openscribe" target="_blank" rel="noreferrer">GitHub</a>
-          <a class="nav-app-btn" href="/app">
-            <span>Open app</span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M5 12h14"/>
-              <path d="m13 6 6 6-6 6"/>
-            </svg>
-          </a>
-        </nav>
-      </header>
-
-      <section class="hero-grid">
-        <div>
-          <span class="eyebrow">Open-source medical scribe</span>
-          <h1>From visit transcript to clinical note</h1>
-          <p class="hero-sub">
-            Record audio or paste a transcript. Draft a SOAP, full, or procedure note with your
-            own model, then review and edit each section in your local workspace.
-          </p>
-          <div class="hero-ctas">
-            <a class="btn btn-primary" href="https://github.com/ParseDev/openscribe" target="_blank" rel="noreferrer">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>
-              </svg>
-              <span>View on GitHub</span>
-            </a>
-            <a class="btn btn-dark-ghost" href="#quickstart">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m5 7 5 5-5 5"/>
-                <path d="M12 19h7"/>
-              </svg>
-              <span>Install</span>
-            </a>
-          </div>
-        </div>
-
-        <aside class="preview-card" aria-label="Sample streaming clinical note">
-          <div class="preview-top">
-            <span class="preview-endpoint">SOAP note preview</span>
-            <span class="preview-live"><span class="live-dot"></span>Fictional visit</span>
-          </div>
-          <div class="preview-body">
-            <div class="preview-section">
-              <div class="preview-sec-head">
-                <span class="preview-sec-title">Subjective</span>
-                </div>
-              <p class="preview-sec-text">
-                Cough for 10 days, now productive in the mornings. Mild wheeze on stairs. No fever or chest pain.
-              </p>
-            </div>
-            <div class="preview-section preview-section-active">
-              <div class="preview-sec-head">
-                <span class="preview-sec-title">Plan</span>
-                </div>
-              <ul class="preview-sec-list">
-                <li>Reviewed inhaler technique</li>
-                <li>Follow-up if symptoms worsen<span class="preview-caret" aria-hidden="true"></span></li>
-              </ul>
-            </div>
-          </div>
-        </aside>
-      </section>
+  <header class="wrap nav">
+    <a class="wordmark" href="/" aria-label="OpenScribe home">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="7" fill="#2341b8"/><path d="M8 9h12M8 14h12M8 19h7" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><rect x="17" y="17" width="5" height="4" rx="1" fill="#ffe45c"/></svg>
+      OpenScribe
+    </a>
+    <nav class="nav-links" aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#self-host">Self-host</a>
+      <a href="#developers">Developers</a>
+      <a href="<%= repo_url %>">GitHub</a>
+    </nav>
+    <div class="nav-auth">
+      <% if signed_in %>
+        <a class="btn btn-pen btn-small" href="/app">Open workspace</a>
+      <% else %>
+        <a class="nav-login" href="/login">Log in</a>
+        <a class="btn btn-pen btn-small" href="/signup">Sign up</a>
+      <% end %>
     </div>
-  </div>
+  </header>
 
   <main>
-    <section class="section" id="features">
+    <section class="hero">
       <div class="wrap">
-        <div class="section-header">
-          <h2>What OpenScribe does</h2>
-        </div>
-
-        <div class="feature-grid">
-          <article class="feature-card">
-            <div class="icon-badge" aria-hidden="true">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M16.555 3.843l3.602 3.602a2.877 2.877 0 0 1 0 4.069l-2.643 2.643a2.877 2.877 0 0 1-4.069 0l-.301-.301l-6.558 6.558a2 2 0 0 1-1.239.578l-.175.008h-1.172a1 1 0 0 1-.993-.883l-.007-.117v-1.172a2 2 0 0 1 .467-1.284l.119-.13l.414-.414h2v-2h2v-2l2.144-2.144l-.301-.301a2.877 2.877 0 0 1 0-4.069l2.643-2.643a2.877 2.877 0 0 1 4.069 0z"/>
-              </svg>
+        <div class="hero-top">
+          <h1><span>You talk with the patient.</span> <span>OpenScribe drafts the note.</span></h1>
+          <div class="hero-copy">
+            <p>Record the visit or paste a transcript. OpenScribe writes a SOAP, full or procedure note with the model you pick. You review every section before it goes anywhere.</p>
+            <div class="hero-ctas">
+              <% if signed_in %>
+                <a class="btn btn-pen" href="/app">Open workspace</a>
+              <% else %>
+                <a class="btn btn-pen" href="/signup">Create a free account</a>
+              <% end %>
+              <a class="btn btn-line" href="#self-host">Self-host it</a>
             </div>
-            <h3>Bring your own LLM</h3>
-            <p>
-              Use OpenAI, Anthropic, an OpenAI-compatible endpoint, or local Ollama.
-            </p>
-          </article>
-
-          <article class="feature-card">
-            <div class="icon-badge" aria-hidden="true">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M7 4a2 2 0 0 0-2 2v3a2 3 0 0 1-2 3 2 3 0 0 1 2 3v3a2 2 0 0 0 2 2"/>
-                <path d="M17 4a2 2 0 0 1 2 2v3a2 3 0 0 0 2 3 2 3 0 0 0-2 3v3a2 2 0 0 1-2 2"/>
-              </svg>
-            </div>
-            <h3>JSON + Markdown notes</h3>
-            <p>
-              Edit each section as Markdown. Copy the note or inspect its structured JSON.
-            </p>
-          </article>
-
-          <article class="feature-card">
-            <div class="icon-badge" aria-hidden="true">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M13 3v7h6l-8 11v-7H5l8-11z"/>
-              </svg>
-            </div>
-            <h3>Live note generation</h3>
-            <p>
-              Watch the draft appear as the model writes. Regenerate a single section as needed.
-            </p>
-          </article>
-
-          <article class="feature-card">
-            <div class="icon-badge" aria-hidden="true">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 3a12 12 0 0 0 8.5 3A12 12 0 0 1 12 21 12 12 0 0 1 3.5 6 12 12 0 0 0 12 3"/>
-                <path d="m9 12 2 2 4-4"/>
-              </svg>
-            </div>
-            <h3>Local-first privacy</h3>
-            <p>
-              Visits and settings are stored in SQLite. Model requests go directly to your chosen provider.
-            </p>
-          </article>
-
-          <article class="feature-card">
-            <div class="icon-badge" aria-hidden="true">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M9 5a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0V5z"/>
-                <path d="M5 10a7 7 0 0 0 14 0"/>
-                <path d="M8 21h8"/>
-                <path d="M12 17v4"/>
-              </svg>
-            </div>
-            <h3>Audio or pasted text</h3>
-            <p>
-              Record with a compatible transcription provider or paste an existing transcript.
-            </p>
-          </article>
-
-          <article class="feature-card">
-            <div class="icon-badge" aria-hidden="true">
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M14 3v4a1 1 0 0 0 1 1h4"/>
-                <path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z"/>
-                <path d="M9 15l2 2 4-4"/>
-              </svg>
-            </div>
-            <h3>MIT licensed</h3>
-            <p>
-              Read the prompts, adapt the templates, or self-host the app under the MIT license.
-            </p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section section-muted" id="quickstart">
-      <div class="wrap">
-        <div class="quickstart-grid">
-          <div>
-            <span class="eyebrow eyebrow-light">Quickstart</span>
-            <h2>Run OpenScribe locally</h2>
-            <p class="section-lead">
-              Requires Ruby 3.4.8, Node 22.12 or later, and SQLite. Setup adds three fictional visits.
-            </p>
-
-            <ol class="steps-list">
-              <li>
-                <span class="step-num">1</span>
-                <span class="step-text"><strong>Install dependencies and seed SQLite</strong> with <code class="inline-code">bin/setup --skip-server</code>.</span>
-              </li>
-              <li>
-                <span class="step-num">2</span>
-                <span class="step-text"><strong>Start Rails and Vite</strong> via <code class="inline-code">bin/dev</code> on <code class="inline-code">localhost:3100</code>.</span>
-              </li>
-              <li>
-                <span class="step-num">3</span>
-                <span class="step-text"><strong>Choose a model</strong> in Settings, open a visit, and select <strong>Generate note</strong>.</span>
-              </li>
-            </ol>
-
-            <div style="margin-top: 28px;">
-              <a class="btn btn-light-ghost" href="/app">
-                <span>Open the local workspace</span>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M5 12h14"/>
-                  <path d="m13 6 6 6-6 6"/>
-                </svg>
-              </a>
-            </div>
+            <p class="hero-small">MIT licensed. Bring your own model.</p>
           </div>
+        </div>
 
-          <div class="terminal-card" id="install">
-            <div class="terminal-bar">
-              <span>Terminal</span>
-              <button class="copy-btn" type="button" id="copy-install-btn">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="9" y="9" width="13" height="13" rx="2"/>
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                </svg>
-                <span id="copy-install-label">Copy</span>
-              </button>
-            </div>
-            <pre class="terminal-pre" id="install-code"><span class="tok-prompt">$ </span>git clone https://github.com/ParseDev/openscribe.git
-<span class="tok-prompt">$ </span>cd openscribe
-<span class="tok-prompt">$ </span>bin/setup --skip-server
-<span class="tok-prompt">$ </span>bin/dev        <span class="tok-comment"># open http://localhost:3100</span></pre>
+        <div class="demo" id="demo">
+          <div class="demo-col">
+            <div class="demo-head"><h2>The visit</h2></div>
+            <p class="line"><span class="who">Dr. Chen</span>Good morning, Jordan. What brings you in?</p>
+            <p class="line"><span class="who">Jordan</span>This cough started <mark data-src="s">about ten days ago</mark>. It was dry at first, now I'm <mark data-src="s">bringing up yellow phlegm in the mornings</mark>.</p>
+            <p class="line"><span class="who">Dr. Chen</span>Any shortness of breath or chest pain?</p>
+            <p class="line"><span class="who">Jordan</span><mark data-src="s">A little wheezy when I climb stairs.</mark> <mark data-src="s">No chest pain.</mark></p>
+            <p class="line"><span class="who">Dr. Chen</span><mark data-src="o">Temp 98.6, pressure 122 over 78, oxygen 97 percent.</mark> I hear <mark data-src="o">some wheeze at the bases</mark>. I think this is <mark data-src="a">bronchitis with a little bronchospasm</mark>. Let's do <mark data-src="p">albuterol when you need it, fluids and rest</mark>, and <mark data-src="p">come back if you get a fever</mark>.</p>
+          </div>
+          <div class="demo-col">
+            <div class="demo-head"><h2>Draft SOAP note</h2><button class="replay" type="button" id="replay">Play again</button></div>
+            <div class="sec"><h3>Subjective</h3><p data-key="s">10-day cough, initially dry, now productive of yellow sputum in the mornings. Mild exertional wheeze. Denies chest pain.</p></div>
+            <div class="sec"><h3>Objective</h3><p data-key="o">T 98.6°F, BP 122/78, SpO2 97% on room air. Scattered wheeze at both bases.</p></div>
+            <div class="sec"><h3>Assessment</h3><p data-key="a">Acute bronchitis with mild bronchospasm.</p></div>
+            <div class="sec"><h3>Plan</h3><p data-key="p">Albuterol HFA 2 puffs every 4 to 6 hours as needed. Fluids and rest. Return if fever develops.</p></div>
+            <p class="demo-foot">Fictional visit. Highlights show where each line of the note came from.</p>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="section">
+    <section class="block" id="features">
       <div class="wrap">
-        <div class="spec-grid">
-          <div class="spec-card">
-            <h3>Supported providers</h3>
-            <p>Choose a provider in the workspace settings.</p>
-            <table class="provider-table">
-              <thead>
-                <tr>
-                  <th>Provider</th>
-                  <th>Configuration</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>OpenAI</td>
-                  <td>API key · chat + Whisper transcription</td>
-                </tr>
-                <tr>
-                  <td>Anthropic</td>
-                  <td>API key · note generation</td>
-                </tr>
-                <tr>
-                  <td>OpenAI-compatible</td>
-                  <td>Base URL + key · Groq, OpenRouter, DeepSeek, vLLM</td>
-                </tr>
-                <tr>
-                  <td>Ollama (local)</td>
-                  <td>Installed model · note generation</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+        <h2 class="big">What OpenScribe does</h2>
+        <p class="lede">One workspace: a list of visits on the left, the transcript and the note on the right.</p>
+        <dl class="fields">
+          <dt>Models</dt>
+          <dd>OpenAI, Anthropic, any OpenAI-compatible endpoint such as Groq, OpenRouter or vLLM, or Ollama on your own machine. You add the key, and OpenScribe calls the provider directly.</dd>
+          <dt>Note templates</dt>
+          <dd>SOAP, a full note (HPI, exam, assessment and plan, medications, issues) and a procedure note.</dd>
+          <dt>Audio</dt>
+          <dd>Record in the browser and transcribe with an OpenAI-style Whisper endpoint, or paste a transcript from any other tool.</dd>
+          <dt>Editing</dt>
+          <dd>Each section is Markdown. Edit it in place, or regenerate one section without touching the others.</dd>
+          <dt>Output</dt>
+          <dd>Copy the finished note as text, or read it as JSON with a fixed shape.</dd>
+          <dt>Data</dt>
+          <dd>When you self-host, visits and settings stay in one SQLite file on your server. Provider keys are encrypted at rest.</dd>
+          <dt>License</dt>
+          <dd>MIT. Read the prompts, change the templates, or build OpenScribe into your own product.</dd>
+        </dl>
+      </div>
+    </section>
 
-          <div class="spec-card">
-            <h3>Stable note contract</h3>
-            <p>Sections appear in the order stored in the JSON array.</p>
-            <pre class="schema-pre">{
+    <section class="block" id="self-host">
+      <div class="wrap split">
+        <div>
+          <h2 class="big">Run it on your own machine</h2>
+          <p class="lede">You need Ruby 3.4.8, Node 22.12 or later, and SQLite. Setup adds three fictional visits so you can try it straight away.</p>
+          <ol class="steps">
+            <li>Clone the repository and run <code>bin/setup --skip-server</code> to install dependencies and create the database.</li>
+            <li>Run <code>bin/dev</code> and open <code>localhost:3100</code>.</li>
+            <li>Create an account, pick a provider and model in Settings, open a visit and select Generate note.</li>
+          </ol>
+          <a class="btn btn-line" href="<%= repo_url %>">Read the setup guide on GitHub</a>
+        </div>
+        <div>
+          <div class="term">
+            <div class="term-bar"><span>Terminal</span><button type="button" id="copy-install">Copy commands</button></div>
+<pre id="install-code"><span class="p">$ </span>git clone <%= repo_url %>.git
+<span class="p">$ </span>cd openscribe
+<span class="p">$ </span>bin/setup --skip-server
+<span class="p">$ </span>bin/dev   <span class="c"># http://localhost:3100</span></pre>
+          </div>
+          <p class="after-term">For a server, the repository includes a Dockerfile and a Caddy setup that gets a TLS certificate for your domain. Copy <code>deploy/.env.example</code> to <code>.env</code> and run <code>docker compose up -d</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="developers">
+      <div class="wrap split">
+        <div>
+          <h2 class="big">A note format other systems can read</h2>
+          <p class="lede">Every note is JSON. Sections keep their order, and each one holds Markdown. Generation streams as server-sent events, so your client can show text as it arrives.</p>
+          <ul class="events">
+            <li><code>section_start</code> when the model begins a section</li>
+            <li><code>delta</code> for each piece of text in that section</li>
+            <li><code>done</code> with the model name when the note is saved</li>
+            <li><code>error</code> with a message you can show the user</li>
+          </ul>
+        </div>
+        <div class="code-card">
+<pre>{
   "template": "soap",
   "sections": [
     {
@@ -925,49 +301,94 @@
     {
       "key": "plan",
       "title": "Plan",
-      "markdown": "- Albuterol HFA PRN\n- Fluids and rest"
+      "markdown": "- Albuterol HFA as needed\n- Fluids and rest"
     }
   ]
 }</pre>
-          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block caution">
+      <div class="wrap">
+        <h2 class="big">Drafts, not medical records</h2>
+        <div>
+          <p>OpenScribe writes drafts. A clinician has to read, correct and sign every note.</p>
+          <p>The hosted preview on this site is for trying the software with made-up visits. Don't enter real patient information here. For clinical use, self-host OpenScribe in an environment your organization has approved for patient data.</p>
         </div>
       </div>
     </section>
   </main>
 
   <footer>
-    <div class="wrap footer-inner">
-      <div>
-        <strong style="color: var(--ink); font-weight: 600;">OpenScribe</strong>
-        · MIT license · Review generated notes before clinical use.
-      </div>
-      <div class="footer-links">
-        <a href="https://github.com/ParseDev/openscribe" target="_blank" rel="noreferrer">GitHub</a>
-        <a href="#quickstart">Install</a>
-        <a href="/app">App</a>
-      </div>
+    <div class="wrap">
+      <a class="wordmark" href="/">OpenScribe</a>
+      <span>Open-source AI medical scribe, MIT licensed.</span>
+      <nav aria-label="Footer">
+        <a href="<%= repo_url %>">GitHub</a>
+        <a href="#self-host">Self-host</a>
+        <a href="<%= repo_url %>/blob/main/LICENSE">License</a>
+        <% if signed_in %><a href="/app">Workspace</a><% else %><a href="/login">Log in</a><% end %>
+      </nav>
     </div>
   </footer>
 
   <script>
     (function () {
-      var btn = document.getElementById("copy-install-btn");
-      var label = document.getElementById("copy-install-label");
-      if (!btn || !label) return;
-      var cmd = [
-        "git clone https://github.com/ParseDev/openscribe.git",
-        "cd openscribe",
-        "bin/setup --skip-server",
-        "bin/dev"
-      ].join("\n");
-      btn.addEventListener("click", function () {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(cmd).then(function () {
-            label.textContent = "Copied";
-            setTimeout(function () { label.textContent = "Copy"; }, 1800);
-          });
-        }
+      // Copy the install commands without the prompts or comments.
+      var copy = document.getElementById("copy-install");
+      copy.addEventListener("click", function () {
+        var text = document.getElementById("install-code").innerText
+          .split("\n").map(function (l) { return l.replace(/^\$ /, "").replace(/\s+#.*$/, ""); }).join("\n");
+        if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () {
+          copy.textContent = "Copied";
+          setTimeout(function () { copy.textContent = "Copy commands"; }, 1800);
+        });
       });
+
+      // The one animation on the page: highlight what was said, then write the matching section.
+      var notes = Array.prototype.slice.call(document.querySelectorAll("[data-key]"));
+      var marks = Array.prototype.slice.call(document.querySelectorAll("mark[data-src]"));
+      var replay = document.getElementById("replay");
+      var texts = notes.map(function (n) { return n.textContent; });
+      var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      var timer = null;
+
+      function showAll() {
+        notes.forEach(function (n, i) { n.textContent = texts[i]; n.classList.remove("live"); });
+        marks.forEach(function (m) { m.classList.add("on"); });
+      }
+      function play() {
+        clearTimeout(timer);
+        replay.classList.remove("show");
+        marks.forEach(function (m) { m.classList.remove("on"); });
+        notes.forEach(function (n) { n.textContent = ""; n.classList.remove("live"); });
+        var i = 0;
+        function nextSection() {
+          if (i > 0) notes[i - 1].classList.remove("live");
+          if (i >= notes.length) { showAll(); replay.classList.add("show"); return; }
+          var note = notes[i], key = note.getAttribute("data-key"), full = texts[i], pos = 0;
+          marks.forEach(function (m) { if (m.getAttribute("data-src") === key) m.classList.add("on"); });
+          note.classList.add("live");
+          var caret = document.createElement("span");
+          caret.className = "caret";
+          timer = setTimeout(function type() {
+            pos = Math.min(full.length, pos + 2);
+            note.textContent = full.slice(0, pos);
+            note.appendChild(caret);
+            if (pos < full.length) { timer = setTimeout(type, 22); }
+            else { caret.remove(); i += 1; timer = setTimeout(nextSection, 650); }
+          }, 700);
+        }
+        nextSection();
+      }
+      replay.addEventListener("click", play);
+      if (reduce || !("IntersectionObserver" in window)) { showAll(); return; }
+      notes.forEach(function (n) { n.textContent = ""; });
+      var io = new IntersectionObserver(function (entries) {
+        if (entries[0].isIntersecting) { io.disconnect(); play(); }
+      }, { threshold: 0.4 });
+      io.observe(document.querySelectorAll(".demo-col")[1]);
     })();
   </script>
 </body>
