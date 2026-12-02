@@ -99,10 +99,13 @@ class LlmGatewayTest < ActiveSupport::TestCase
   test "transcription posts multipart" do
     file = Tempfile.new(["audio", ".webm"])
     file.binmode; file.write("fake-bytes"); file.close
-    stub_request(:post, "https://api.openai.com/v1/audio/transcriptions")
+    stub = stub_request(:post, "https://api.openai.com/v1/audio/transcriptions")
       .to_return(status: 200, body: '{"text":"Doctor greets patient."}')
-    Setting.put("llm.transcription_model", "whisper-1")
-    assert_equal "Doctor greets patient.", @openai.transcribe(file.path)
+    gateway = LlmGateway.new(provider: "openai", model: "gpt-4o-mini", api_key: "sk-test",
+                             transcription_model: "gpt-4o-transcribe")
+    assert_equal "gpt-4o-transcribe", gateway.transcription_model
+    assert_equal "Doctor greets patient.", gateway.transcribe(file.path)
+    assert_requested stub
   end
 
   test "transcription unsupported on anthropic" do
@@ -118,10 +121,14 @@ class LlmGatewayTest < ActiveSupport::TestCase
   end
 
   test "from_settings reads stored config" do
-    Setting.put("llm.provider", "ollama")
-    Setting.put("llm.model", "qwen2.5")
-    gateway = LlmGateway.from_settings
+    user = users(:one)
+    Setting.put(user, "llm.provider", "ollama")
+    Setting.put(user, "llm.model", "qwen2.5")
+    Setting.put(user, "llm.transcription_model", "whisper-large")
+    Setting.put(users(:two), "llm.provider", "anthropic")
+    gateway = LlmGateway.from_settings(user)
     assert_equal "ollama", gateway.provider
     assert_equal "qwen2.5", gateway.model
+    assert_equal "whisper-large", gateway.transcription_model
   end
 end

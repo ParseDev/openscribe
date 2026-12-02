@@ -1,5 +1,8 @@
+require "ipaddr"
 require "json"
 require "net/http"
+require "resolv"
+require "socket"
 require "uri"
 
 # Minimal, dependency-free multi-provider LLM gateway.
@@ -14,40 +17,104 @@ class LlmGateway
 
   PROVIDERS = %w[openai anthropic openai_compatible ollama].freeze
 
-  attr_reader :provider, :model, :base_url
+  OLLAMA_HOSTED_ERROR = "Ollama is only available when you self-host OpenScribe."
 
-  def self.from_settings
-    keys = %w[llm.provider llm.model llm.api_key llm.base_url]
-    stored = Setting.where(key: keys).pluck(:key, :value).to_h
-    provider = stored["llm.provider"] || Setting::DEFAULTS.fetch("llm.provider")
+  # Addresses a hosted instance must never connect to on a user's behalf.
+  BLOCKED_NETWORKS = %w[
+    0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12
+    192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/4 240.0.0.0/4 255.255.255.255/32
+    ::/96 ::ffff:0:0/96 64:ff9b::/96 fc00::/7 fe80::/10 fec0::/10 ff00::/8
+  ].map { |range| IPAddr.new(range) }.freeze
+
+  attr_reader :provider, :model, :base_url, :transcription_model
+
+  def self.from_settings(user)
+    stored = Setting.values_for(user)
+    provider = stored["llm.provider"]
     model = stored["llm.model"].presence || LlmCatalog.default_model(provider)
     new(
       provider: provider,
       model: model,
       api_key: stored["llm.api_key"],
-      base_url: (stored["llm.base_url"] if provider == "openai_compatible")
+      base_url: (stored["llm.base_url"] if provider == "openai_compatible"),
+      transcription_model: stored["llm.transcription_model"]
     )
   end
 
-  def self.validate_base_url!(base_url)
+  def self.provider_available?(provider)
+    !(provider == "ollama" && Deployment.hosted?)
+  end
+
+  def self.ensure_provider_available!(provider)
+    raise Error, OLLAMA_HOSTED_ERROR unless provider_available?(provider)
+  end
+
+  # Syntax only: scheme, host, no credentials, query or fragment.
+  def self.validate_base_url_format!(base_url)
     uri = URI.parse(base_url)
-    return if uri.is_a?(URI::HTTP) && uri.host.present? && !uri.userinfo && !uri.query && !uri.fragment
+    return uri if uri.is_a?(URI::HTTP) && uri.host.present? && !uri.userinfo && !uri.query && !uri.fragment
 
     raise Error, "Enter an HTTP or HTTPS base URL without credentials, query parameters, or a fragment."
   rescue URI::InvalidURIError
     raise Error, "Enter a valid HTTP or HTTPS base URL."
   end
 
-  def initialize(provider:, model:, api_key: nil, base_url: nil)
+  # Syntax check, plus (on hosted instances) an SSRF guard: every address the
+  # host resolves to must be public. Returns the vetted addresses (empty when
+  # self-hosted) so the caller can pin the connection to one of them.
+  def self.validate_base_url!(base_url)
+    uri = validate_base_url_format!(base_url)
+    return [] unless Deployment.hosted?
+
+    public_addresses_for!(uri.hostname)
+  end
+
+  def self.public_addresses_for!(host)
+    addresses = resolve_host(host)
+    raise Error, "Could not resolve #{host}." if addresses.empty?
+    if addresses.any? { |address| blocked_address?(address) }
+      raise Error, "That base URL points to a private or local network address. " \
+                   "Use a public HTTPS endpoint, or self-host OpenScribe to reach local models."
+    end
+    addresses
+  end
+
+  def self.resolve_host(host)
+    host = host.to_s.delete_prefix("[").delete_suffix("]")
+    return [IPAddr.new(host).to_s] if ip_literal?(host)
+
+    Addrinfo.getaddrinfo(host, nil, nil, :STREAM).map(&:ip_address).uniq
+  rescue SocketError, IPAddr::InvalidAddressError
+    []
+  end
+
+  def self.ip_literal?(host)
+    IPAddr.new(host)
+    true
+  rescue IPAddr::InvalidAddressError
+    false
+  end
+
+  def self.blocked_address?(address)
+    ip = IPAddr.new(address.to_s.sub(/%.*\z/, ""))
+    ip = ip.native if ip.ipv6? && ip.ipv4_mapped?
+    BLOCKED_NETWORKS.any? { |range| range.family == ip.family && range.include?(ip) }
+  rescue IPAddr::InvalidAddressError
+    true
+  end
+
+  def initialize(provider:, model:, api_key: nil, base_url: nil, transcription_model: nil)
     @provider = provider.to_s
     @model = model.to_s.strip
     @api_key = api_key.to_s.strip
     @base_url = base_url.to_s.strip.presence
+    @transcription_model = transcription_model.to_s.strip.presence || Setting::DEFAULTS.fetch("llm.transcription_model")
     validate!
   end
 
   def validate!
     raise Error, "Unknown provider." unless PROVIDERS.include?(provider)
+    self.class.ensure_provider_available!(provider)
     if requires_key? && api_key.empty?
       raise Error, "An API key is required for #{provider}. Add it in Settings."
     end
@@ -59,7 +126,9 @@ class LlmGateway
     if provider == "openai_compatible" && base_url.nil?
       raise Error, "openai_compatible needs a base URL (e.g. https://api.groq.com/openai/v1)."
     end
-    self.class.validate_base_url!(base_url) if base_url && %w[openai_compatible ollama].include?(provider)
+    if base_url && %w[openai_compatible ollama].include?(provider)
+      @pinned_addresses = self.class.validate_base_url!(base_url)
+    end
   end
 
   def requires_key?
@@ -104,12 +173,11 @@ class LlmGateway
       raise Error, "Transcription needs the openai or openai_compatible provider " \
                    "(Anthropic and Ollama do not offer audio endpoints here)."
     end
-    model = Setting.get("llm.transcription_model")
     uri = uri_for("audio/transcriptions")
     body = {
       "file" => [File.read(path, mode: "rb"),
                  { filename: filename, content_type: "application/octet-stream" }],
-      "model" => model
+      "model" => transcription_model
     }
     start_http(uri) do |http|
       request = Net::HTTP::Post.new(uri.request_uri)
@@ -157,8 +225,15 @@ class LlmGateway
     end
   end
 
+  # Net::HTTP never follows redirects on its own, and validate_response!
+  # treats any non-200 (including 3xx) as an error, so a vetted host cannot
+  # bounce a request to a private address.
   def start_http(uri)
     http = Net::HTTP.new(uri.hostname, uri.port, nil)
+    # On hosted instances, connect to the address that passed the SSRF check
+    # (TLS SNI and the Host header still use the hostname), which closes the
+    # DNS-rebinding window between validation and connection.
+    http.ipaddr = @pinned_addresses.first if @pinned_addresses.present? && base_url_host?(uri)
     http.use_ssl = uri.scheme == "https"
     http.open_timeout = 15
     http.read_timeout = 300
@@ -166,6 +241,10 @@ class LlmGateway
   rescue SocketError, Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout,
          SystemCallError, EOFError, OpenSSL::SSL::SSLError, Net::HTTPBadResponse
     raise Error, "Could not reach #{uri.host}:#{uri.port}."
+  end
+
+  def base_url_host?(uri)
+    base_url && URI.parse(base_url).hostname == uri.hostname
   end
 
   def uri_for(path)

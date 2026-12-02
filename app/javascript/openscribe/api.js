@@ -2,6 +2,43 @@ function csrfToken() {
   return document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
 }
 
+function metaContent(name) {
+  return document.querySelector(`meta[name="${name}"]`)?.getAttribute("content") || "";
+}
+
+export function currentUserEmail() {
+  return metaContent("openscribe-user-email");
+}
+
+export function isHosted() {
+  return metaContent("openscribe-hosted") === "true";
+}
+
+// The session ended or never existed: send the browser to the login page.
+function redirectToLogin() {
+  window.location.assign("/login");
+}
+
+function handleUnauthorized(res) {
+  if (res.status !== 401) return;
+  redirectToLogin();
+  const err = new Error("Sign in required");
+  err.status = 401;
+  throw err;
+}
+
+export async function logout() {
+  try {
+    await fetch("/logout", {
+      method: "DELETE",
+      credentials: "same-origin",
+      headers: { Accept: "application/json", "X-CSRF-Token": csrfToken() },
+    });
+  } finally {
+    window.location.assign("/");
+  }
+}
+
 async function request(path, options = {}) {
   const headers = {
     Accept: "application/json",
@@ -22,6 +59,7 @@ async function request(path, options = {}) {
     headers,
   });
 
+  handleUnauthorized(res);
   if (res.status === 204) return null;
 
   const text = await res.text();
@@ -127,6 +165,8 @@ export async function streamGenerate(
     body: JSON.stringify(payload),
     signal,
   });
+
+  handleUnauthorized(res);
 
   if (!res.ok) {
     let message = `Generation failed (${res.status})`;

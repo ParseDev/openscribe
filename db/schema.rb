@@ -10,13 +10,32 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_000002) do
-  create_table "settings", force: :cascade do |t|
-    t.string "key", null: false
-    t.string "value"
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_220758) do
+  create_table "sessions", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "ip_address"
+    t.string "user_agent"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.index ["key"], name: "index_settings_on_key", unique: true
+    t.index ["user_id"], name: "index_sessions_on_user_id"
+  end
+
+  create_table "settings", force: :cascade do |t|
+    t.string "key", null: false
+    t.text "value"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["user_id", "key"], name: "index_settings_on_user_id_and_key", unique: true
+    t.index ["user_id"], name: "index_settings_on_user_id"
+  end
+
+  create_table "users", force: :cascade do |t|
+    t.string "email_address", null: false
+    t.string "password_digest", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["email_address"], name: "index_users_on_email_address", unique: true
   end
 
   create_table "visits", force: :cascade do |t|
@@ -30,6 +49,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_000002) do
     t.string "model_used"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
     t.index ["occurred_at"], name: "index_visits_on_occurred_at"
+    t.index ["user_id", "occurred_at"], name: "index_visits_on_user_id_and_occurred_at"
+    t.index ["user_id"], name: "index_visits_on_user_id"
   end
+
+  add_foreign_key "sessions", "users"
+  add_foreign_key "settings", "users"
+  add_foreign_key "visits", "users"
 end

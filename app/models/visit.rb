@@ -1,10 +1,15 @@
 class Visit < ApplicationRecord
   STATUSES = %w[draft in_review done].freeze
+  MAX_TRANSCRIPT_LENGTH = 60_000
+
+  belongs_to :user
 
   before_validation { self.occurred_at ||= Time.current }
 
   validates :patient_name, presence: true
   validates :status, inclusion: { in: STATUSES }
+  validates :transcript, length: { maximum: MAX_TRANSCRIPT_LENGTH,
+                                   message: "is too long (maximum is 60,000 characters)" }
   validate :note_shape
 
   def note_sections

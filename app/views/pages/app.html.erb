@@ -6,6 +6,8 @@
   <title>OpenScribe — Workspace</title>
   <%= csrf_meta_tags %>
   <%= csp_meta_tag %>
+  <meta name="openscribe-user-email" content="<%= current_user.email_address %>">
+  <meta name="openscribe-hosted" content="<%= Deployment.hosted? %>">
   <% if Rails.env.development? %>
     <meta property="csp-nonce" nonce="<%= content_security_policy_nonce %>">
   <% end %>

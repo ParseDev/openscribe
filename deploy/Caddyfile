@@ -1,12 +1,5 @@
 {$APP_HOST} {
-	# Optional private gate for the workspace and API (set GATE_USER + GATE_HASH).
-	@gated {
-		path /app /app/* /api/*
-		expression `"{$GATE_HASH}" != ""`
-	}
-	basic_auth @gated {
-		{$GATE_USER:admin} {$GATE_HASH:x}
-	}
+	# Accounts are handled by the Rails app (sign up at /signup, log in at /login).
 	reverse_proxy web:3000 {
 		flush_interval -1
 	}

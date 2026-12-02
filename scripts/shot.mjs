@@ -213,6 +213,15 @@ async function main() {
     await screenshot("02-landing-mobile", true);
 
     await viewport(1440, 900);
+    await go("/signup");
+    await screenshot("02b-signup");
+    await page.type("#user_email_address", "walkthrough-" + Date.now() + "@example.com");
+    await page.type("#user_password", "walkthrough-password");
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "networkidle0" }),
+      page.click('input[type="submit"]'),
+    ]);
+    assert.equal(new URL(page.url()).pathname, "/app");
     const appResponse = await go("/app");
     const csp = appResponse.headers()["content-security-policy"];
     assert.match(csp, /default-src 'none'/);
@@ -221,7 +230,7 @@ async function main() {
     assert(!(await appResponse.text()).includes(MOCK_KEY));
     await page.waitForSelector("button[data-visit-id]");
     const seeded = await page.$$eval("button[data-visit-id]", (buttons) => buttons.length);
-    assert.equal(seeded, 3, "Use a fresh seeded demo database");
+    assert.equal(seeded, 2, "New accounts start with two sample visits");
     await screenshot("03-app-empty");
 
     const firstVisit = "button[data-visit-id]";

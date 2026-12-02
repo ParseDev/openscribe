@@ -2,7 +2,15 @@ Rails.application.routes.draw do
   root "pages#landing"
   get "app", to: "pages#app"
 
+  get "signup", to: "registrations#new", as: :signup
+  post "signup", to: "registrations#create"
+  get "login", to: "sessions#new", as: :login
+  post "login", to: "sessions#create"
+  delete "logout", to: "sessions#destroy", as: :logout
+  post "logout", to: "sessions#destroy"
+
   namespace :api, defaults: { format: :json } do
+    get "me", to: "me#show"
     resources :visits, except: %i[new edit] do
       member { post :generate }
     end
