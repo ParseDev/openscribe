@@ -68,7 +68,7 @@ class ProviderResolver
                (stored["llm.base_url"] if LlmCatalog.accepts_base_url?(provider))
     LlmConfig.new(
       provider: provider,
-      model: managed["llm.model"] || stored["llm.model"].presence || LlmCatalog.default_model(provider),
+      model: managed["llm.model"] || stored["llm.model"].presence || default_llm_model(user, provider),
       api_key: managed["llm.api_key"] || stored["llm.api_key"],
       base_url: base_url.presence,
       trusted_base_url: managed.key?("llm.base_url") || (managed.key?("llm.provider") && base_url.blank?)
@@ -81,6 +81,11 @@ class ProviderResolver
     return [managed] if managed && LlmCatalog.spec(managed)
 
     LlmCatalog.provider_keys.select { |key| LlmGateway.provider_available?(key) }
+  end
+
+  # The model used for a provider when the account has not picked one.
+  def default_llm_model(_user, provider)
+    LlmCatalog.default_model(provider)
   end
 
   # Model IDs offered for a provider. Override to narrow the list.

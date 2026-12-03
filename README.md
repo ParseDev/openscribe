@@ -140,6 +140,8 @@ may point at a private network (for example an Ollama container) even when
   API answers with that status and `{ "error": message }` merged with
   `details`. A `details[:link]` of `{ label:, href: }` (a same-origin path) is
   shown as a link next to the error in the workspace.
+- `ProviderResolver#default_llm_model(user, provider)` picks the model used
+  when an account has not chosen one, and Settings shows it as the default.
 - `ProviderResolver#managed_fields(user)` lists the Settings fields a user
   cannot change. Settings shows them as set by the administrator, and the API
   ignores them on update.

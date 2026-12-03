@@ -85,6 +85,16 @@ class ProviderResolverHooksTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "the catalog reports the resolver's default model" do
+    resolver = Class.new(ProviderResolver) do
+      def default_llm_model(_user, provider) = provider == "anthropic" ? "claude-custom-1" : super
+    end
+    with_resolver(resolver) { get "/api/catalog", as: :json }
+    assert_equal "claude-custom-1", response.parsed_body.dig("providers", "anthropic", "default")
+    Setting.put(@user, "llm.provider", "anthropic")
+    with_managed { assert_equal "claude-custom-1", resolver.new.llm_config(@user).model }
+  end
+
   test "account links from config are exposed to the workspace" do
     previous = Rails.configuration.x.openscribe.account_links
     Rails.configuration.x.openscribe.account_links = [{ label: "Help", href: "/help" }]

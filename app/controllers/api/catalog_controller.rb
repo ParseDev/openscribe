@@ -4,7 +4,10 @@ module Api
       user = Current.user
       resolver = ProviderResolver.current
       providers = LlmCatalog.as_json(resolver.llm_providers(user))
-      providers.each { |key, entry| entry["models"] = resolver.llm_models(user, key) }
+      providers.each do |key, entry|
+        entry["models"] = resolver.llm_models(user, key)
+        entry["default"] = resolver.default_llm_model(user, key)
+      end
       stt = Transcription.as_json(resolver.stt_providers(user))
       stt.each { |key, entry| entry["models"] = resolver.stt_models(user, key) }
 
