@@ -52,6 +52,23 @@ class ProviderResolverHooksTest < ActionDispatch::IntegrationTest
     assert_equal "/help", body.dig("link", "href")
   end
 
+  test "authorize! refuses a live session, and an update saves the words then answers 402" do
+    visit = @user.visits.first
+    with_resolver("LimitedProviderResolver") do
+      post "/api/visits/#{visit.uuid}/live_transcriptions", as: :json
+      assert_response :payment_required
+      assert_equal "Limit reached for transcribe.", response.parsed_body["error"]
+
+      session = @user.live_transcriptions.create!(visit: visit, provider: "soniox", model: "stt-rt-v6")
+      patch "/api/visits/#{visit.uuid}/live_transcriptions/#{session.uuid}",
+            params: { text: "Last words.", audio_seconds: 2 }, as: :json
+    end
+    assert_response :payment_required
+    assert_equal "/help", response.parsed_body.dig("link", "href")
+    assert_equal visit.reload.transcript, response.parsed_body["transcript"]
+    assert visit.transcript.end_with?("Last words.")
+  end
+
   test "authorize! refuses transcription before the provider is called" do
     audio = Rack::Test::UploadedFile.new(StringIO.new("RIFF"), "audio/webm", original_filename: "a.webm")
     with_resolver("LimitedProviderResolver") do

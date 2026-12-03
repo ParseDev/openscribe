@@ -11,7 +11,9 @@ class PagesController < ApplicationController
     policy.style_src :self, "https://fonts.googleapis.com"
     policy.font_src "https://fonts.gstatic.com"
     policy.img_src :self, :data
-    policy.connect_src :self, *(development ? ["http://localhost:3101", "ws://localhost:3101"] : [])
+    # Live transcription streams audio from the browser to Soniox.
+    policy.connect_src :self, Transcription::Soniox::LIVE_URL.sub(%r{/[^/]*\z}, ""),
+                       *(development ? ["http://localhost:3101", "ws://localhost:3101"] : [])
   end
 
   def landing

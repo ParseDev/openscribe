@@ -178,6 +178,18 @@ export function transcribeAudio(blob, { visitId, filename = "recording.webm" } =
   });
 }
 
+// Live transcription: a short-lived provider key for streaming from the browser.
+export function startLiveTranscription(visitId) {
+  return request(`/api/visits/${visitId}/live_transcriptions`, { method: "POST" });
+}
+
+export function appendLiveTranscript(visitId, sessionId, { text, audio_seconds, separate }) {
+  return request(`/api/visits/${visitId}/live_transcriptions/${sessionId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ text, audio_seconds, separate }),
+  });
+}
+
 /**
  * Streams POST /api/visits/:id/note via fetch + ReadableStream.
  * Emits section_start, delta, done, and error events as they arrive.
