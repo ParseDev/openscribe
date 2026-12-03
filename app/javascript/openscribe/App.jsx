@@ -3,8 +3,12 @@ import {
   IconAlertCircle,
   IconAlignLeft,
   IconArrowLeft,
+  IconLoader2,
+  IconMicrophone,
   IconNotes,
   IconPencil,
+  IconPlayerPause,
+  IconPlayerPlay,
   IconPlayerStop,
   IconSettings,
   IconSparkles,
@@ -19,21 +23,19 @@ import {
   fetchSettings,
   fetchVisit,
   fetchVisits,
-  isHosted,
   streamGenerate,
   updateVisit,
 } from "./api";
 import Sidebar from "./components/Sidebar";
-import TranscriptPanel from "./components/TranscriptPanel";
+import TranscriptPanel, { formatTimer, LevelMeter } from "./components/TranscriptPanel";
+import useRecorder from "./useRecorder";
 import NotePanel from "./components/NotePanel";
 import SettingsModal from "./components/SettingsModal";
 import PatientPicker from "./components/PatientPicker";
 import VisitRail from "./components/VisitRail";
 import AccountMenu from "./components/AccountMenu";
-import HostedNotice from "./components/HostedNotice";
 
 const USER_EMAIL = currentUserEmail();
-const HOSTED = isHosted();
 
 function getInitialVisitId() {
   const params = new URLSearchParams(window.location.search);
@@ -67,7 +69,6 @@ export default function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [creatingVisit, setCreatingVisit] = useState(false);
-  const [justCreatedId, setJustCreatedId] = useState(null);
   // null = automatic: Note when the visit has one, otherwise Transcript.
   const [tab, setTab] = useState(null);
   const [templateOverride, setTemplateOverride] = useState(null);
@@ -86,6 +87,15 @@ export default function App() {
   const abortRef = useRef(null);
   const selectedRef = useRef(selectedId);
   const pendingTranscriptSave = useRef(null);
+  const visitRef = useRef(visit);
+  visitRef.current = visit;
+
+  // Each transcribed segment returns the visit's full transcript.
+  const recorder = useRecorder({
+    onTranscript: (id, transcript) => {
+      setVisit((current) => (current?.id === id ? { ...current, transcript } : current));
+    },
+  });
   const templateKey = templateOverride || visit?.note?.template || settings?.template || "soap";
 
   // Initial settings + catalog load
@@ -203,27 +213,63 @@ export default function App() {
     syncSummary(updated);
   };
 
-  // New visits open straight away; the patient is attached afterwards.
-  // Clinician and specialty carry over from the most recent visit.
+  // New visits open straight away and start recording; the patient can be
+  // attached at any point. Clinician and specialty carry over from the most
+  // recent visit.
   const handleNewVisit = async () => {
     if (creatingVisit) return;
     setCreatingVisit(true);
+    // A visit still recording is wrapped up (its audio is kept) first.
+    if (recorder.active) await recorder.finish();
+    const latest = visits[0];
+    const creating = createVisit({
+      status: "draft",
+      provider_name: latest?.provider_name || null,
+      specialty: latest?.specialty || null,
+    });
+    // Ask for the microphone in the same click that created the visit.
+    const recording = recorder.start(creating.then((v) => v.id).catch(() => null));
     try {
-      const latest = visits[0];
-      const created = await createVisit({
-        status: "draft",
-        provider_name: latest?.provider_name || null,
-        specialty: latest?.specialty || null,
-      });
+      const created = await creating;
       if (search) setSearch("");
       syncSummary(created);
-      setJustCreatedId(created.id);
       selectVisit(created.id);
+      setTab("transcript");
+      const started = await recording;
+      if (!started.ok && started.error && selectedRef.current === created.id) setErrorBanner(started.error);
     } catch (err) {
       setErrorBanner(err.message || "Could not create visit.");
     } finally {
       setCreatingVisit(false);
     }
+  };
+
+  const handleStartRecording = async () => {
+    if (!visit || recorder.active) return;
+    const id = visit.id;
+    setTab("transcript");
+    const started = await recorder.start(id);
+    if (!started.ok && started.error && selectedRef.current === id) setErrorBanner(started.error);
+  };
+
+  // One step: stop recording, wait for the last words, write the note.
+  const handleFinishVisit = async () => {
+    const { visitId: id, failed } = await recorder.finish();
+    if (!id) return;
+    let fresh;
+    try {
+      fresh = await fetchVisit(id);
+    } catch {
+      return;
+    }
+    if (selectedRef.current !== id) return;
+    setVisit((current) => (current?.id === id ? { ...current, transcript: fresh.transcript } : current));
+    if (failed > 0) {
+      setErrorBanner("Part of the recording is not transcribed yet. Retry it from the transcript, then create the note.");
+      return;
+    }
+    if (fresh.transcript?.trim()) runGeneration({ transcript: fresh.transcript });
+    else setErrorBanner("No speech was picked up. Check the microphone, or paste the transcript.");
   };
 
   const handleVisitFields = async (changes) => {
@@ -311,9 +357,10 @@ export default function App() {
     setStreamingNote(null);
   };
 
-  const runGeneration = async ({ sectionKey = null } = {}) => {
+  const runGeneration = async ({ sectionKey = null, transcript: knownTranscript } = {}) => {
+    const visit = visitRef.current;
     if (!visit || abortRef.current) return;
-    let transcript = visit.transcript;
+    let transcript = knownTranscript ?? visit.transcript;
     try {
       const save = pendingTranscriptSave.current;
       if (save?.id === visit.id) transcript = (await save.promise).transcript;
@@ -410,7 +457,11 @@ export default function App() {
   };
 
   const displayedNote = isStreaming ? streamingNote : visit?.note;
-  const activeTab = tab || (visit?.note?.sections?.length || isStreaming ? "note" : "transcript");
+  const recordingHere = recorder.active && visit && recorder.visitId === visit.id;
+  const recordingElsewhere = recorder.active && recorder.visitId && recorder.visitId !== selectedId;
+  const recordingVisit = recordingElsewhere ? visits.find((v) => v.id === recorder.visitId) : null;
+  const hasTranscript = Boolean(visit?.transcript?.trim());
+  const activeTab = tab || (!recordingHere && (visit?.note?.sections?.length || isStreaming) ? "note" : "transcript");
   const templatesMap = catalog?.templates || {
     soap: { label: "SOAP note" },
     full: { label: "Full note" },
@@ -424,7 +475,6 @@ export default function App() {
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-paper text-ink">
-      {HOSTED && <HostedNotice />}
     <div className="flex min-h-0 w-full flex-1 overflow-hidden">
       <Sidebar
         visits={visits}
@@ -489,6 +539,22 @@ export default function App() {
           </div>
         </header>
 
+        {recordingElsewhere && (
+          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-red-100 bg-red-50 px-4 py-2 text-[13px] text-red-800 md:px-6" role="status">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
+            <span className="min-w-0 flex-1 truncate">
+              Recording {recordingVisit?.patient_name || "another visit"} · {formatTimer(recorder.elapsed)}
+            </span>
+            <button
+              type="button"
+              onClick={() => selectVisit(recorder.visitId)}
+              className="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-[12.5px] font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+            >
+              Back to recording
+            </button>
+          </div>
+        )}
+
         {!selectedId ? (
           /* Calm empty selection state */
           <main className="flex flex-1 flex-col items-center justify-center px-8 py-12">
@@ -503,9 +569,19 @@ export default function App() {
               </h1>
               <p className="mt-2.5 text-[14.5px] leading-relaxed text-slate-500">
                 {visits.length > 0 || search
-                  ? "Choose a patient to open their transcript and note."
-                  : "Record audio or paste a transcript to create a note."}
+                  ? "Open a visit from the list, or start a new one."
+                  : "Talk with your patient; the note writes itself when you stop."}
               </p>
+              <button
+                type="button"
+                onClick={handleNewVisit}
+                disabled={creatingVisit}
+                className="mt-6 inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-5 text-[14.5px] font-semibold text-white transition hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-sky focus:ring-offset-1 disabled:opacity-70 cursor-pointer"
+              >
+                <IconMicrophone size={18} stroke={2} />
+                <span>Start a visit</span>
+              </button>
+              <p className="mt-2.5 text-[12.5px] text-slate-500">Recording starts right away. Add the patient whenever you like.</p>
               {errorBanner && <p className="mt-4 text-sm text-red-700" role="alert">{errorBanner}</p>}
             </div>
           </main>
@@ -549,7 +625,6 @@ export default function App() {
               <PatientPicker
                 key={visit.id}
                 visit={visit}
-                autoOpen={justCreatedId === visit.id && !visit.patient_id}
                 disabled={isStreaming}
                 onAttach={attachPatient}
                 onCreate={handleCreatePatient}
@@ -576,8 +651,61 @@ export default function App() {
                 ))}
               </div>
 
-              <div className="ml-auto flex items-center gap-2">
-                {isStreaming ? (
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                {recordingHere ? (
+                  <>
+                    <span
+                      className={`inline-flex h-10 items-center gap-2 rounded-xl px-3 text-[14px] font-semibold tabular-nums ${
+                        recorder.status === "paused" ? "bg-white text-slate-600" : "bg-red-50 text-red-700"
+                      }`}
+                      data-testid="recording-timer"
+                    >
+                      {recorder.status === "paused" ? (
+                        <IconPlayerPause size={15} stroke={2} />
+                      ) : (
+                        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600" />
+                      )}
+                      {formatTimer(recorder.elapsed)}
+                      <LevelMeter level={recorder.level} active={recorder.status === "recording"} />
+                    </span>
+                    {recorder.status === "paused" ? (
+                      <button
+                        type="button"
+                        onClick={recorder.resume}
+                        className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 text-[14px] font-semibold text-ink transition hover:border-[#c7d9fc] cursor-pointer"
+                      >
+                        <IconPlayerPlay size={16} stroke={2} />
+                        <span>Resume</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={recorder.pause}
+                        disabled={recorder.status !== "recording"}
+                        aria-label="Pause recording"
+                        className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 text-[14px] font-semibold text-ink transition hover:border-[#c7d9fc] disabled:opacity-50 cursor-pointer"
+                      >
+                        <IconPlayerPause size={16} stroke={2} />
+                        <span className="hidden sm:inline">Pause</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleFinishVisit}
+                      disabled={recorder.status === "finishing" || recorder.status === "starting"}
+                      key="finish-visit-btn"
+                      data-testid="finish-visit-btn"
+                      className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-[14px] font-semibold text-white transition hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-sky focus:ring-offset-1 disabled:opacity-80 cursor-pointer"
+                    >
+                      {recorder.status === "finishing" ? (
+                        <IconLoader2 size={16} stroke={2} className="animate-spin" />
+                      ) : (
+                        <IconSparkles size={16} stroke={2} />
+                      )}
+                      <span>{recorder.status === "finishing" ? "Finishing transcript" : "Stop & create note"}</span>
+                    </button>
+                  </>
+                ) : isStreaming ? (
                   <button
                     type="button"
                     onClick={handleStopStream}
@@ -586,15 +714,43 @@ export default function App() {
                     <IconPlayerStop size={15} stroke={2.1} />
                     <span>Stop</span>
                   </button>
+                ) : hasTranscript ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleStartRecording}
+                      disabled={recorder.active}
+                      title={recorder.active ? "Another visit is recording" : "Record more of this visit"}
+                      key="record-btn"
+                      data-testid="record-btn"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 text-[14px] font-semibold text-ink transition hover:border-[#c7d9fc] hover:text-primary disabled:opacity-50 cursor-pointer"
+                    >
+                      <IconMicrophone size={16} stroke={2} />
+                      <span>Record</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => runGeneration()}
+                      key="generate-note-btn"
+                      data-testid="generate-note-btn"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-[14px] font-semibold text-white transition hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-sky focus:ring-offset-1 cursor-pointer"
+                    >
+                      <IconSparkles size={16} stroke={2} />
+                      <span>{visit.note?.sections?.length ? "Regenerate note" : "Create note"}</span>
+                    </button>
+                  </>
                 ) : (
                   <button
                     type="button"
-                    onClick={() => runGeneration()}
-                    data-testid="generate-note-btn"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-[13.5px] font-semibold text-white transition hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-sky focus:ring-offset-1 cursor-pointer"
+                    onClick={handleStartRecording}
+                    disabled={recorder.active}
+                    title={recorder.active ? "Another visit is recording" : undefined}
+                    key="record-btn"
+                      data-testid="record-btn"
+                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-red-600 px-4 text-[14px] font-semibold text-white transition hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-1 disabled:opacity-50 cursor-pointer"
                   >
-                    <IconSparkles size={15} stroke={2} />
-                    <span>Generate note</span>
+                    <IconMicrophone size={17} stroke={2} />
+                    <span>Start recording</span>
                   </button>
                 )}
               </div>
@@ -645,9 +801,11 @@ export default function App() {
                     key={visit.id}
                     visit={visit}
                     onSaveTranscript={handleSaveTranscript}
-                    onTranscribed={(transcript) => setVisit((current) =>
-                      current?.id === visit.id ? { ...current, transcript } : current)}
                     disabled={isStreaming}
+                    recorder={recorder}
+                    live={Boolean(recordingHere)}
+                    canRecord={!recorder.active}
+                    onStartRecording={handleStartRecording}
                   />
                 ) : (
                   <NotePanel

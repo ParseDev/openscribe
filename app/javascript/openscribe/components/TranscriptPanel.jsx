@@ -2,59 +2,61 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   IconAlertCircle,
   IconCheck,
-  IconLayoutSidebarLeftCollapse,
-  IconLayoutSidebarLeftExpand,
-  IconMicrophone,
-  IconPlayerStop,
-  IconLoader2,
   IconDeviceFloppy,
+  IconLoader2,
+  IconMicrophone,
+  IconRefresh,
 } from "@tabler/icons-react";
-import { errorLink, transcribeAudio } from "../api";
 
-function formatTimer(seconds) {
-  const m = Math.floor(seconds / 60);
+export function formatTimer(seconds) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
   const s = seconds % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  const mmss = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return h > 0 ? `${h}:${mmss}` : mmss;
+}
+
+// Five bars that follow the microphone level.
+export function LevelMeter({ level, active, className = "" }) {
+  const weights = [0.55, 0.85, 1, 0.8, 0.5];
+  return (
+    <span aria-hidden="true" className={`inline-flex h-4 items-center gap-[3px] ${className}`}>
+      {weights.map((w, i) => (
+        <span
+          key={i}
+          className="w-[3px] rounded-full bg-current transition-[height] duration-100"
+          style={{ height: `${active ? Math.max(18, Math.min(100, level * w * 140)) : 18}%` }}
+        />
+      ))}
+    </span>
+  );
 }
 
 export default function TranscriptPanel({
   visit,
-  collapsed,
-  onToggleCollapse,
   onSaveTranscript,
-  onTranscribed,
   disabled,
+  recorder,
+  live,
+  canRecord,
+  onStartRecording,
 }) {
   const [draft, setDraft] = useState(visit?.transcript || "");
   const [saveState, setSaveState] = useState("idle"); // idle | dirty | saving | saved | error
-  const [recording, setRecording] = useState(false);
-  const [requestingMic, setRequestingMic] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
-  const [audioError, setAudioError] = useState("");
-  const [audioErrorLink, setAudioErrorLink] = useState(null);
-
-  const recorderRef = useRef(null);
-  const streamRef = useRef(null);
-  const chunksRef = useRef([]);
-  const timerRef = useRef(null);
-  const mounted = useRef(false);
+  const textRef = useRef(null);
+  const endRef = useRef(null);
 
   useEffect(() => {
     setDraft(visit?.transcript || "");
   }, [visit?.transcript]);
 
+  // Keep the newest words in view while the transcript grows.
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      if (timerRef.current) clearInterval(timerRef.current);
-      if (recorderRef.current) recorderRef.current.onstop = null;
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-      }
-    };
-  }, []);
+    if (!live) return;
+    const el = textRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    endRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [live, visit?.transcript]);
 
   const commitTranscript = async (value = draft) => {
     if (saveState === "saving") return;
@@ -74,121 +76,17 @@ export default function TranscriptPanel({
     }
   };
 
-  const startRecording = async () => {
-    setAudioError("");
-    setAudioErrorLink(null);
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setAudioError("Audio recording is not supported in this browser. Paste the transcript below instead.");
-      return;
-    }
-
-    setRequestingMic(true);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!mounted.current) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      streamRef.current = stream;
-      chunksRef.current = [];
-
-      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-        ? "audio/webm;codecs=opus"
-        : MediaRecorder.isTypeSupported("audio/webm")
-        ? "audio/webm"
-        : "";
-
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-      recorderRef.current = recorder;
-
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) {
-          chunksRef.current.push(e.data);
-        }
-      };
-
-      recorder.onstop = async () => {
-        if (timerRef.current) {
-          clearInterval(timerRef.current);
-          timerRef.current = null;
-        }
-        stream.getTracks().forEach((t) => t.stop());
-        streamRef.current = null;
-        setRecording(false);
-
-        const type = recorder.mimeType || chunksRef.current[0]?.type || "audio/webm";
-        const blob = new Blob(chunksRef.current, { type });
-        if (blob.size === 0) return;
-
-        setTranscribing(true);
-        try {
-          const extension = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
-          const res = await transcribeAudio(blob, { visitId: visit.id, filename: `visit.${extension}` });
-          if (!mounted.current) return;
-          if (res?.text?.trim() && res.transcript) {
-            onTranscribed(res.transcript);
-            setSaveState("saved");
-          } else {
-            setAudioError("No speech was transcribed. Try again or paste text below.");
-          }
-        } catch (err) {
-          setAudioError(err.message || "Transcription failed. Check provider settings or paste text below.");
-          setAudioErrorLink(errorLink(err.data));
-        } finally {
-          setTranscribing(false);
-        }
-      };
-
-      recorder.start(250);
-      setElapsed(0);
-      setRecording(true);
-      timerRef.current = setInterval(() => {
-        setElapsed((s) => s + 1);
-      }, 1000);
-    } catch (err) {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-      setAudioError(
-        err.name === "NotAllowedError"
-          ? "Microphone access was denied. Allow mic permission or paste a transcript below."
-          : err.message || "Could not start recording."
-      );
-    } finally {
-      if (mounted.current) setRequestingMic(false);
-    }
-  };
-
-  const stopRecording = () => {
-    if (recorderRef.current && recorderRef.current.state !== "inactive") {
-      recorderRef.current.stop();
-    }
-  };
-
-  if (collapsed) {
-    return (
-      <button
-        type="button"
-        onClick={onToggleCollapse}
-        title="Expand transcript"
-        aria-label="Expand transcript"
-        className="flex shrink-0 items-center gap-2 rounded-xl border border-line bg-[#f6f6f3] px-3 py-2.5 text-slate-600 hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-sky xl:flex-col cursor-pointer"
-      >
-        <IconLayoutSidebarLeftExpand size={17} stroke={1.8} />
-        <span className="os-eyebrow xl:mt-2 xl:rotate-180 xl:[writing-mode:vertical-rl]">
-          Transcript
-        </span>
-      </button>
-    );
-  }
-
   const wordCount = draft.trim() ? draft.trim().split(/\s+/).length : 0;
+  const isEmpty = !draft.trim();
+  const status = live ? recorder.status : "idle";
+  const uploading = live && recorder.pending > 0;
+  const showHero = isEmpty && !live && saveState !== "dirty";
 
   return (
     <section
       aria-label="Visit transcript"
       className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-[#f6f5f1]"
     >
-
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
         <div className="flex items-center gap-2">
           <span className="os-eyebrow text-slate-500">Transcript</span>
@@ -196,102 +94,137 @@ export default function TranscriptPanel({
             {wordCount > 0 ? `${wordCount} words` : "Empty"}
           </span>
         </div>
-
-        <div className="flex items-center gap-1.5">
-          {recording ? (
-            <button
-              type="button"
-              onClick={stopRecording}
-              aria-label="Stop recording"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[12px] font-semibold text-red-700 transition hover:bg-red-100 cursor-pointer"
-            >
-              <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
-              <IconPlayerStop size={13} stroke={2.2} />
-              <span>Stop · {formatTimer(elapsed)}</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={startRecording}
-              disabled={disabled || transcribing || requestingMic}
-              title="Record audio"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1 text-[12px] font-medium text-ink transition hover:border-[#c7d9fc] hover:text-primary disabled:opacity-50 cursor-pointer"
-            >
-              {transcribing ? (
-                <>
-                  <IconLoader2 size={13} stroke={2} className="animate-spin text-primary" />
-                  <span>Transcribing...</span>
-                </>
-              ) : (
-                <>
-                  <IconMicrophone size={13} stroke={1.9} />
-                  <span>{requestingMic ? "Waiting for microphone" : "Record"}</span>
-                </>
-              )}
-            </button>
-          )}
-
-          {onToggleCollapse && <button
-            type="button"
-            onClick={onToggleCollapse}
-            title="Collapse transcript"
-            aria-label="Collapse transcript"
-            className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-ink cursor-pointer"
-          >
-            <IconLayoutSidebarLeftCollapse size={16} stroke={1.8} />
-          </button>}
-        </div>
+        {live && (
+          <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-slate-600" role="status">
+            {status === "paused" ? (
+              "Paused"
+            ) : status === "finishing" ? (
+              <>
+                <IconLoader2 size={13} stroke={2} className="animate-spin text-primary" />
+                Transcribing the last few seconds
+              </>
+            ) : (
+              <>
+                <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
+                Text appears every few seconds as you talk
+              </>
+            )}
+          </span>
+        )}
       </div>
 
-      {audioError && (
-        <div className="mx-3.5 mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] leading-snug text-red-700">
+      {live && recorder.error && (
+        <div className="mx-3.5 mt-3 flex flex-wrap items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] leading-snug text-red-700">
           <IconAlertCircle size={15} stroke={1.9} className="mt-0.5 shrink-0" />
-          <span>
-            {audioError}
-            {audioErrorLink && (
+          <span className="min-w-0 flex-1">
+            {recorder.error}
+            {recorder.errorLink && (
               <>
                 {" "}
-                <a href={audioErrorLink.href} className="font-semibold underline">
-                  {audioErrorLink.label}
+                <a href={recorder.errorLink.href} className="font-semibold underline">
+                  {recorder.errorLink.label}
                 </a>
               </>
             )}
+            {recorder.failed > 0 && " Audio is kept until it is transcribed."}
           </span>
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col p-3.5">
-        <textarea
-          value={draft}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            setSaveState("dirty");
-          }}
-          onBlur={() => commitTranscript()}
-          disabled={disabled || recording || transcribing || requestingMic || saveState === "saving"}
-          placeholder="Paste a visit transcript here."
-          aria-label="Visit transcript text"
-          className="os-scroll min-h-36 w-full flex-1 resize-none rounded-lg border border-transparent bg-transparent p-2 font-mono text-[12.5px] leading-[1.68] text-[#28332f] placeholder:font-sans placeholder:text-slate-500 focus:border-line focus:bg-white focus:outline-none md:min-h-52"
-        />
-      </div>
+      {showHero ? (
+        <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
+          <button
+            type="button"
+            onClick={onStartRecording}
+            disabled={!canRecord || disabled}
+            data-testid="start-recording-hero"
+            aria-label="Start recording"
+            className="group flex h-24 w-24 items-center justify-center rounded-full bg-primary text-white shadow-[0_10px_30px_-10px_rgba(30,64,175,0.7)] transition hover:bg-primary-hover focus:outline-none focus-visible:ring-4 focus-visible:ring-sky/60 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          >
+            <IconMicrophone size={40} stroke={1.8} />
+          </button>
+          <h3 className="mt-5 text-[19px] font-semibold tracking-[-0.015em] text-ink">Start recording</h3>
+          <p className="mt-1.5 max-w-sm text-[13.5px] leading-relaxed text-slate-500">
+            The transcript fills in here while you talk. Add the patient whenever it suits you.
+          </p>
+          {!canRecord && (
+            <p className="mt-2 max-w-sm text-[12.5px] text-slate-500">
+              Another visit is recording. Finish it first to record here.
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setSaveState("dirty");
+              setTimeout(() => textRef.current?.focus(), 0);
+            }}
+            className="mt-6 text-[13px] font-medium text-primary underline-offset-4 hover:underline cursor-pointer"
+          >
+            Or paste a transcript
+          </button>
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col p-3.5">
+          <textarea
+            ref={textRef}
+            value={draft}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setSaveState("dirty");
+            }}
+            onBlur={() => commitTranscript()}
+            readOnly={live}
+            disabled={disabled || saveState === "saving"}
+            placeholder={live ? "Listening. The first words show up after about 20 seconds." : "Paste a visit transcript here."}
+            aria-label="Visit transcript text"
+            className="os-scroll min-h-36 w-full flex-1 resize-none rounded-lg border border-transparent bg-transparent p-2 text-[14px] leading-[1.7] text-[#28332f] placeholder:text-slate-500 focus:border-line focus:bg-white focus:outline-none md:min-h-52"
+          />
+          {uploading && status === "recording" && (
+            <div ref={endRef} className="flex items-center gap-2 px-2 pt-1 text-[12px] text-slate-500">
+              <IconLoader2 size={13} stroke={2} className="animate-spin text-primary" />
+              Adding the latest words
+            </div>
+          )}
+        </div>
+      )}
 
-      <div className="flex items-center justify-between border-t border-line px-4 py-2 text-xs text-slate-600">
+      <div className="flex min-h-9 items-center justify-between border-t border-line px-4 py-2 text-xs text-slate-600">
         <span>
-          {saveState === "saving" && "Saving transcript..."}
-          {saveState === "saved" && (
-            <span className="inline-flex items-center gap-1 text-success">
-              <IconCheck size={13} stroke={2.2} />
-              Saved
-            </span>
+          {live ? (
+            recorder.failed > 0 ? (
+              <span className="text-red-700">
+                {recorder.failed === 1 ? "1 part" : `${recorder.failed} parts`} of the recording still need transcribing.
+              </span>
+            ) : (
+              "Editing unlocks when recording stops."
+            )
+          ) : (
+            <>
+              {saveState === "saving" && "Saving transcript..."}
+              {saveState === "saved" && (
+                <span className="inline-flex items-center gap-1 text-success">
+                  <IconCheck size={13} stroke={2.2} />
+                  Saved
+                </span>
+              )}
+              {saveState === "dirty" && "Unsaved changes"}
+              {saveState === "error" && <span className="text-red-700">Could not save transcript.</span>}
+              {saveState === "idle" && "Changes save when you leave this field."}
+            </>
           )}
-          {saveState === "dirty" && "Unsaved changes"}
-          {saveState === "error" && (
-            <span className="text-red-700">Could not save transcript.</span>
-          )}
-          {saveState === "idle" && "Changes save when you leave this field."}
         </span>
 
-        {(saveState === "dirty" || saveState === "error") && (
+        {live && recorder.failed > 0 && (
+          <button
+            type="button"
+            onClick={() => recorder.retry()}
+            className="inline-flex items-center gap-1 rounded-md border border-line bg-white px-2 py-0.5 text-[11.5px] font-medium text-ink hover:border-sky cursor-pointer"
+          >
+            <IconRefresh size={12} stroke={2} />
+            <span>Retry</span>
+          </button>
+        )}
+        {!live && (saveState === "dirty" || saveState === "error") && draft !== (visit?.transcript || "") && (
           <button
             type="button"
             onClick={() => commitTranscript()}

@@ -1,8 +1,11 @@
 module Api
   class TranscriptionsController < ApplicationController
     MAX_BYTES = 25.megabytes
+    # Recordings upload a short segment every ~20 seconds while the visit
+    # runs, so a busy clinic sends a few hundred segments an hour.
+    SEGMENTS_PER_HOUR = 360
 
-    rate_limit to: 30, within: 1.hour, only: :create, name: "transcribe",
+    rate_limit to: SEGMENTS_PER_HOUR, within: 1.hour, only: :create, name: "transcribe",
                by: -> { Current.user.id }, store: rate_limit_store,
                with: -> { render_rate_limited_json }
 
