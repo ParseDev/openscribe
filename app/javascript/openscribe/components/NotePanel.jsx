@@ -201,6 +201,7 @@ export default function NotePanel({
   onSaveSection,
   onGenerateFull,
   onRegenerateSection,
+  onOpenTranscript,
 }) {
   const [showJson, setShowJson] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
@@ -275,8 +276,8 @@ export default function NotePanel({
           </h3>
           <p className="mt-1.5 max-w-sm text-[13.5px] leading-relaxed text-slate-500">
             {visit?.transcript?.trim()
-              ? "Your transcript is ready. Generate a structured note to stream each section live."
-              : "Record audio or paste a transcript, then generate your note."}
+              ? "Your transcript is ready. Create the note to see each section as it is written."
+              : "Record the visit or paste a transcript first."}
           </p>
           {!visit?.transcript?.trim() && onOpenTranscript && (
             <button
@@ -294,7 +295,7 @@ export default function NotePanel({
             className="mt-5 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-[13.5px] font-semibold text-white transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
           >
             <IconSparkles size={15} stroke={2} />
-            <span>Generate note</span>
+            <span>Create note</span>
           </button>
         </div>
       ) : showJson && !isStreaming ? (

@@ -144,7 +144,7 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
     gateway = Object.new
     gateway.define_singleton_method(:transcribe) { |*, **| "ok" }
     with_transcriber(gateway) do
-      30.times do
+      Api::TranscriptionsController::SEGMENTS_PER_HOUR.times do
         post "/api/transcribe", params: { audio: audio }
         assert_response :success
       end

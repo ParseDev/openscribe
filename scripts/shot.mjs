@@ -315,6 +315,18 @@ async function main() {
     assert.equal(JSON.parse(publicSettings).api_key_set, true);
     await page.click('button[aria-label="Close settings"]');
 
+    // Speech to text goes to the same mock server.
+    const sttSaved = await page.evaluate(async (baseUrl, key) => {
+      const token = document.querySelector('meta[name="csrf-token"]').content;
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": token, Accept: "application/json" },
+        body: JSON.stringify({ settings: { stt_provider: "openai_compatible", stt_model: "whisper-1", stt_base_url: baseUrl, stt_api_key: key } }),
+      });
+      return res.status;
+    }, "http://127.0.0.1:" + server.address().port + "/v1", MOCK_KEY);
+    assert.equal(sttSaved, 200);
+
     const draftId = await page.$$eval(firstVisit, (buttons) =>
       buttons.find((button) => button.textContent.includes("Priya"))?.dataset.visitId);
     assert(draftId);
@@ -350,20 +362,62 @@ async function main() {
     assert.equal(await page.$eval('article[data-section-key="subjective"] .os-markdown', (node) => node.textContent), priorSubjective);
     console.log("Verified per-section regeneration keeps other sections intact");
 
-    // New visit opens immediately; the patient picker opens on top of it.
+    // An empty visit leads with one large record button.
+    const emptyId = await page.evaluate(async () => {
+      const token = document.querySelector('meta[name="csrf-token"]').content;
+      const res = await fetch("/api/visits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": token, Accept: "application/json" },
+        body: JSON.stringify({ visit: { status: "draft" } }),
+      });
+      return (await res.json()).id;
+    });
+    await go("/app?visit=" + emptyId);
+    await page.waitForSelector('[data-testid="start-recording-hero"]');
+    await screenshot("10-empty-visit");
+    await viewport(390, 844);
+    await go("/app?visit=" + emptyId);
+    await page.waitForSelector('[data-testid="start-recording-hero"]');
+    await expectNoOverflow(page);
+    await screenshot("10b-empty-visit-mobile");
+    await viewport(1440, 900);
+    await go("/app");
+
+    // New visit starts recording at once; the patient picker stays closed.
+    const transcript = 'textarea[aria-label="Visit transcript text"]';
+    const timer = '[data-testid="recording-timer"]';
+    const finish = '[data-testid="finish-visit-btn"]';
     await clickText("aside button", "New visit");
-    const patientSearch = 'input[aria-label="Search patients"]';
-    await page.waitForSelector(patientSearch, { visible: true });
+    await page.waitForFunction((selector) => document.querySelector(selector)?.textContent.includes("00:02"), {}, timer);
+    assert.equal(await page.$('input[aria-label="Search patients"]'), null, "Patient picker does not open on its own");
     assert.equal(await page.$eval('[data-testid="patient-picker"]', (chip) => chip.textContent.trim()), "Add patient");
-    await screenshot("10-new-visit-patient-picker");
+    await screenshot("11-new-visit-recording");
+
+    // The patient can be attached while recording.
+    const patientSearch = 'input[aria-label="Search patients"]';
+    await page.click('[data-testid="patient-picker"]');
+    await page.waitForSelector(patientSearch, { visible: true });
     await page.type(patientSearch, "Morgan Example");
     await page.waitForFunction(() => Array.from(document.querySelectorAll("[role=option]"))
       .some((option) => option.textContent.includes("Create new patient “Morgan Example”")));
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.querySelector('[data-testid="patient-picker"]')?.textContent.trim() === "Morgan Example");
+    assert(await page.$(timer), "Still recording after attaching the patient");
+
+    // One click stops, transcribes the tail and writes the note.
+    await page.click(finish);
+    await page.waitForSelector('article[data-section-key="subjective"] .os-markdown');
+    await page.waitForSelector('[data-testid="generate-note-btn"]');
+    assert.equal(mock.audioUploads, 1);
+    await screenshot("12-stop-and-create-note");
+    await clickText('[role="tab"]', "Transcript");
+    assert.equal(await page.$eval(transcript, (input) => input.value), AUDIO_TEXT);
+    console.log("Verified New visit records immediately and Stop & create note transcribes and writes the note");
 
     // A second new visit can attach the existing patient by type-ahead.
     await clickText("aside button", "New visit");
+    await page.waitForSelector(timer);
+    await page.click('[data-testid="patient-picker"]');
     await page.waitForSelector(patientSearch, { visible: true });
     await page.type(patientSearch, "morg");
     await page.waitForFunction(() => document.querySelector("[role=option]")?.textContent.trim() === "Morgan Example");
@@ -375,18 +429,33 @@ async function main() {
     await page.click('input[aria-label="Specialty"]');
     await page.keyboard.type("cardio");
     await page.waitForFunction(() => document.querySelector("[role=option]")?.textContent === "Cardiology");
-    await screenshot("11-specialty-typeahead");
+    await screenshot("13-specialty-typeahead");
     const saveSpecialty = page.waitForResponse((response) =>
       response.request().method() === "PATCH" && response.ok());
     await page.keyboard.press("Enter");
     await saveSpecialty;
+
+    // Pause and resume, then mobile view of the recording toolbar.
+    await page.click('button[aria-label="Pause recording"]');
+    await clickText("main button", "Resume");
+    await page.waitForFunction((selector) => document.querySelector(selector)?.textContent.includes("00:02"), {}, timer);
+    await viewport(390, 844);
+    await page.waitForSelector(finish, { visible: true });
+    await expectNoOverflow(page);
+    await screenshot("14-recording-mobile");
+    await viewport(1440, 900);
+    await page.click(finish);
+    await page.waitForSelector('article[data-section-key="subjective"] .os-markdown');
+    await page.waitForSelector('[data-testid="generate-note-btn"]');
     await page.reload({ waitUntil: "networkidle0" });
     assert.equal(await page.$eval('input[aria-label="Specialty"]', (input) => input.value), "Cardiology");
-    console.log("Verified new visit without a form, create/attach patient, and specialty type-ahead");
+    console.log("Verified attach-by-type-ahead, specialty, pause/resume while recording");
 
-    const transcript = 'textarea[aria-label="Visit transcript text"]';
+    // Typed edits persist, and Record adds to an existing transcript.
+    await clickText('[role="tab"]', "Transcript");
     const pasted = "Fictional visit. Discussed bedtime routines.";
     await page.waitForSelector(transcript, { visible: true });
+    await fill(page, transcript, "");
     await paste(page, transcript, pasted);
     await page.waitForFunction((selector, text) => document.querySelector(selector)?.value === text, {}, transcript, pasted);
     const saveTranscript = page.waitForResponse((response) =>
@@ -394,17 +463,19 @@ async function main() {
     await page.$eval(transcript, (input) => input.blur());
     await saveTranscript;
     await page.reload({ waitUntil: "networkidle0" });
+    await clickText('[role="tab"]', "Transcript");
     assert.equal(await page.$eval(transcript, (input) => input.value), pasted);
 
-    await page.click('button[title="Record audio"]');
-    const stop = 'button[aria-label="Stop recording"]';
-    await page.waitForFunction((selector) => document.querySelector(selector)?.textContent.includes("00:01"), {}, stop);
-    await page.click(stop);
-    await page.waitForFunction((selector, text) => document.querySelector(selector)?.value.includes(text), {}, transcript, AUDIO_TEXT);
+    const uploadsBefore = mock.audioUploads;
+    await page.click('[data-testid="record-btn"]');
+    await page.waitForFunction((selector) => document.querySelector(selector)?.textContent.includes("00:02"), {}, timer);
+    await page.click(finish);
+    await page.waitForSelector('[data-testid="generate-note-btn"]');
     await page.reload({ waitUntil: "networkidle0" });
-    assert.equal(mock.audioUploads, 1);
+    await clickText('[role="tab"]', "Transcript");
+    assert.equal(mock.audioUploads, uploadsBefore + 1);
     assert.equal(await page.$eval(transcript, (input) => input.value), pasted + "\n\n" + AUDIO_TEXT);
-    console.log("Verified pasted text and one fake-microphone multipart upload both survived reload");
+    console.log("Verified pasted text and recorded audio both survived reload");
 
     assert.deepEqual(errors, [], "Browser console, HTTP, and page errors");
     console.log("Zero browser console, HTTP, or page errors");
