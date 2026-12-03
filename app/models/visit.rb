@@ -1,4 +1,6 @@
 class Visit < ApplicationRecord
+  include HasUuid
+
   STATUSES = %w[draft in_review done].freeze
   MAX_TRANSCRIPT_LENGTH = 60_000
 

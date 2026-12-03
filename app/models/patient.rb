@@ -1,4 +1,6 @@
 class Patient < ApplicationRecord
+  include HasUuid
+
   belongs_to :user
   has_many :visits
 

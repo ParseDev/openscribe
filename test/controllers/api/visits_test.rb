@@ -59,33 +59,62 @@ class ApiVisitsTest < ActionDispatch::IntegrationTest
     assert_nil body["patient_id"]
     assert_nil body["patient_name"]
 
-    patch "/api/visits/#{body["id"]}", params: { visit: { patient_id: patients(:sam).id } }
+    patch "/api/visits/#{body["id"]}", params: { visit: { patient_id: patients(:sam).uuid } }
     assert_response :success
     body = JSON.parse(response.body)
-    assert_equal patients(:sam).id, body["patient_id"]
+    assert_equal patients(:sam).uuid, body["patient_id"]
     assert_equal "Sam Two", body["patient_name"]
   end
 
   test "cannot attach another user's patient" do
-    patch "/api/visits/#{visits(:one).id}", params: { visit: { patient_id: patients(:riley).id } }
+    patch "/api/visits/#{visits(:one).uuid}", params: { visit: { patient_id: patients(:riley).uuid } }
     assert_response :unprocessable_entity
     assert_equal patients(:alex), visits(:one).reload.patient
   end
 
+  test "visits and patients are addressed only by UUID" do
+    uuid_format = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
+    get "/api/visits"
+    JSON.parse(response.body).each do |summary|
+      assert_match uuid_format, summary["id"]
+      assert_match uuid_format, summary["patient_id"]
+    end
+
+    get "/api/visits/#{visits(:one).id}"
+    assert_response :not_found
+
+    post "/api/visits", params: { visit: { status: "draft" } }
+    body = JSON.parse(response.body)
+    assert_match uuid_format, body["id"]
+    assert_equal body["id"], Visit.order(:id).last.uuid
+
+    patch "/api/visits/#{body["id"]}", params: { visit: { patient_id: patients(:sam).id } }
+    assert_response :unprocessable_entity
+    assert_equal ["Patient not found"], JSON.parse(response.body)["errors"]
+  end
+
+  test "patient_id null detaches the patient" do
+    patch "/api/visits/#{visits(:one).uuid}", params: { visit: { patient_id: nil } }, as: :json
+    assert_response :success
+    body = JSON.parse(response.body)
+    assert_nil body["patient_id"]
+    assert_nil body["patient_name"]
+  end
+
   test "update rejects malformed note" do
-    patch "/api/visits/#{visits(:one).id}", params: { visit: { note: { "template" => "soap", "sections" => [{ "key" => "plan" }] } } }
+    patch "/api/visits/#{visits(:one).uuid}", params: { visit: { note: { "template" => "soap", "sections" => [{ "key" => "plan" }] } } }
     assert_response :unprocessable_entity
   end
 
   test "generate without transcript is rejected" do
-    post "/api/visits/#{visits(:one).id}/generate"
+    post "/api/visits/#{visits(:one).uuid}/note"
     assert_response :unprocessable_entity
   end
 
   test "generate streams SSE and persists the note" do
     visit = visits(:with_transcript)
     with_gateway(FakeGateway.new) do
-      post "/api/visits/#{visit.id}/generate"
+      post "/api/visits/#{visit.uuid}/note"
       assert_response :success
       assert_equal "text/event-stream", response.media_type
       assert_includes response.body, "event: section_start"
@@ -118,7 +147,7 @@ class ApiVisitsTest < ActionDispatch::IntegrationTest
     end.new
 
     with_gateway(single_section_gateway) do
-      post "/api/visits/#{visit.id}/generate", params: { section_key: "plan" }, as: :json
+      post "/api/visits/#{visit.uuid}/note", params: { section_key: "plan" }, as: :json
       assert_response :success
       assert_equal "text/event-stream", response.media_type
       assert_includes response.body, "event: section_start"
@@ -136,7 +165,7 @@ class ApiVisitsTest < ActionDispatch::IntegrationTest
   test "generate returns 422 json when settings lack api key" do
     Setting.put(@user, "llm.provider", "openai")
     Setting.put(@user, "llm.api_key", nil)
-    post "/api/visits/#{visits(:with_transcript).id}/generate"
+    post "/api/visits/#{visits(:with_transcript).uuid}/note"
     assert_response :unprocessable_entity
     body = JSON.parse(response.body)
     assert_match(/API key/i, body["errors"].first)
@@ -150,7 +179,7 @@ class ApiVisitsTest < ActionDispatch::IntegrationTest
       end
     end.new
     with_gateway(failing) do
-      post "/api/visits/#{visits(:with_transcript).id}/generate"
+      post "/api/visits/#{visits(:with_transcript).uuid}/note"
       assert_includes response.body, "event: error"
       assert_includes response.body, "no key configured"
     end
@@ -169,7 +198,7 @@ class ApiVisitsTest < ActionDispatch::IntegrationTest
     ] })
 
     with_gateway(gateway) do
-      post "/api/visits/#{visit.id}/generate"
+      post "/api/visits/#{visit.uuid}/note"
       assert_includes response.body, "event: error"
       refute_includes response.body, "event: done"
     end
@@ -200,7 +229,7 @@ class ApiVisitsTest < ActionDispatch::IntegrationTest
     callback = ->(event) { usage << event.payload }
     visit = visits(:with_transcript)
     ActiveSupport::Notifications.subscribed(callback, "openscribe.llm_usage") do
-      post "/api/visits/#{visit.id}/generate"
+      post "/api/visits/#{visit.uuid}/note"
     end
     assert_response :success
 
@@ -226,7 +255,7 @@ class ApiVisitsTest < ActionDispatch::IntegrationTest
     Setting.put(@user, "llm.model", "gpt-4o-mini")
     stub_request(:post, "https://api.openai.com/v1/responses")
       .to_return(status: 429, body: '{"error":{"message":"quota for sk-user exceeded"}}')
-    post "/api/visits/#{visits(:with_transcript).id}/generate"
+    post "/api/visits/#{visits(:with_transcript).uuid}/note"
     assert_includes response.body, "event: error"
     assert_includes response.body, "HTTP 429"
     refute_includes response.body, "sk-user"

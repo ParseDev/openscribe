@@ -1,7 +1,7 @@
 module Authentication
   extend ActiveSupport::Concern
 
-  APP_PATH = "/app".freeze
+  APP_PATH = "/visits".freeze
 
   included do
     before_action :require_authentication

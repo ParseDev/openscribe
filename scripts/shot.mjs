@@ -221,8 +221,8 @@ async function main() {
       page.waitForNavigation({ waitUntil: "networkidle0" }),
       page.click('input[type="submit"]'),
     ]);
-    assert.equal(new URL(page.url()).pathname, "/app");
-    const appResponse = await go("/app");
+    assert.equal(new URL(page.url()).pathname, "/visits");
+    const appResponse = await go("/visits");
     const csp = appResponse.headers()["content-security-policy"];
     assert.match(csp, /default-src 'none'/);
     assert.match(csp, /frame-ancestors 'none'/);
@@ -237,7 +237,16 @@ async function main() {
     await page.click(firstVisit);
     await page.waitForFunction(() => document.querySelector('[data-testid="patient-picker"]')?.textContent.trim() === "Jordan Avery");
     await page.waitForSelector('article[data-section-key="subjective"] .os-markdown');
+    const firstVisitId = await page.$eval(firstVisit, (button) => button.dataset.visitId);
+    assert.match(firstVisitId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    assert.equal(new URL(page.url()).pathname, "/visits/" + firstVisitId);
     await screenshot("04-app-visit-note");
+    await page.goBack();
+    await page.waitForFunction(() => !document.querySelector('[data-testid="patient-picker"]'));
+    assert.equal(new URL(page.url()).pathname, "/visits");
+    await page.goForward();
+    await page.waitForSelector('article[data-section-key="subjective"] .os-markdown');
+    console.log("Verified /visits/:uuid deep link with back/forward");
 
     const plan = 'article[data-section-key="plan"]';
     const planInput = plan + " textarea";
@@ -273,7 +282,7 @@ async function main() {
     await page.waitForSelector("dialog[open]", { hidden: true });
 
     await viewport(390, 844);
-    await go("/app");
+    await go("/visits");
     await page.waitForSelector(firstVisit);
     await expectNoOverflow(page);
     await screenshot("07-app-visit-list-mobile");
@@ -336,7 +345,7 @@ async function main() {
     if (await page.$('button[aria-label="Expand transcript"]')) {
       await page.click('button[aria-label="Expand transcript"]');
     }
-    const noCsrf = await fetch(BASE_URL + "/api/visits/" + draftId + "/generate", { method: "POST" });
+    const noCsrf = await fetch(BASE_URL + "/api/visits/" + draftId + "/note", { method: "POST" });
     assert(noCsrf.status === 401 || noCsrf.status === 422, "Generation from outside the page is refused");
     await page.click(generate);
 
@@ -372,16 +381,16 @@ async function main() {
       });
       return (await res.json()).id;
     });
-    await go("/app?visit=" + emptyId);
+    await go("/visits/" + emptyId);
     await page.waitForSelector('[data-testid="start-recording-hero"]');
     await screenshot("10-empty-visit");
     await viewport(390, 844);
-    await go("/app?visit=" + emptyId);
+    await go("/visits/" + emptyId);
     await page.waitForSelector('[data-testid="start-recording-hero"]');
     await expectNoOverflow(page);
     await screenshot("10b-empty-visit-mobile");
     await viewport(1440, 900);
-    await go("/app");
+    await go("/visits");
 
     // New visit starts recording at once; the patient picker stays closed.
     const transcript = 'textarea[aria-label="Visit transcript text"]';

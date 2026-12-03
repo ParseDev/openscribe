@@ -44,7 +44,7 @@ class ProviderResolverHooksTest < ActionDispatch::IntegrationTest
     visit = @user.visits.first
     visit.update!(transcript: "Patient has a cough.")
     with_resolver("LimitedProviderResolver") do
-      post "/api/visits/#{visit.id}/generate", as: :json
+      post "/api/visits/#{visit.uuid}/note", as: :json
     end
     assert_response :payment_required
     body = response.parsed_body
@@ -55,7 +55,7 @@ class ProviderResolverHooksTest < ActionDispatch::IntegrationTest
   test "authorize! refuses transcription before the provider is called" do
     audio = Rack::Test::UploadedFile.new(StringIO.new("RIFF"), "audio/webm", original_filename: "a.webm")
     with_resolver("LimitedProviderResolver") do
-      post "/api/transcribe", params: { audio: audio }
+      post "/api/transcriptions", params: { audio: audio }
     end
     assert_response :payment_required
     assert_equal "Limit reached for transcribe.", response.parsed_body["error"]
@@ -98,7 +98,7 @@ class ProviderResolverHooksTest < ActionDispatch::IntegrationTest
   test "account links from config are exposed to the workspace" do
     previous = Rails.configuration.x.openscribe.account_links
     Rails.configuration.x.openscribe.account_links = [{ label: "Help", href: "/help" }]
-    get "/app"
+    get "/visits"
     assert_response :success
     assert_includes response.body, 'name="openscribe-account-links"'
     assert_includes response.body, "/help"

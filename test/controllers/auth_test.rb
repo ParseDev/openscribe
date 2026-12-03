@@ -22,7 +22,7 @@ class AuthTest < ActionDispatch::IntegrationTest
     assert_difference -> { User.count } => 1, -> { Visit.count } => 2 do
       post "/signup", params: { user: { email_address: "  New.Person@Example.COM ", password: "correct-horse" } }
     end
-    assert_redirected_to "/app"
+    assert_redirected_to "/visits"
     assert cookies[:session_id].present?
 
     user = User.find_by!(email_address: "new.person@example.com")
@@ -57,13 +57,13 @@ class AuthTest < ActionDispatch::IntegrationTest
     assert_includes response.body, 'href="/signup"'
 
     post "/login", params: { email_address: " One@Example.com ", password: "password-123" }
-    assert_redirected_to "/app"
-    get "/app"
+    assert_redirected_to "/visits"
+    get "/visits"
     assert_response :success
 
     delete "/logout"
     assert_redirected_to "/"
-    get "/app"
+    get "/visits"
     assert_redirected_to "/login"
   end
 
@@ -90,11 +90,11 @@ class AuthTest < ActionDispatch::IntegrationTest
   test "signed-in users skip the auth pages" do
     sign_in_as users(:one)
     get "/login"
-    assert_redirected_to "/app"
+    assert_redirected_to "/visits"
     get "/signup"
-    assert_redirected_to "/app"
+    assert_redirected_to "/visits"
     post "/login", params: { email_address: "two@example.com", password: "password-123" }
-    assert_redirected_to "/app"
+    assert_redirected_to "/visits"
   end
 
   test "forms work with forgery protection enabled" do
@@ -109,9 +109,9 @@ class AuthTest < ActionDispatch::IntegrationTest
 
       post "/signup", params: { authenticity_token: token,
                                 user: { email_address: "real@example.com", password: "long-enough-pw" } }
-      assert_redirected_to "/app"
+      assert_redirected_to "/visits"
 
-      get "/app"
+      get "/visits"
       csrf = response.body[/name="csrf-token" content="([^"]+)"/, 1]
       delete "/logout", headers: { "X-CSRF-Token" => csrf, "Accept" => "application/json" }
       assert_response :no_content
@@ -119,7 +119,7 @@ class AuthTest < ActionDispatch::IntegrationTest
       get "/login"
       token = response.body[/name="authenticity_token" value="([^"]+)"/, 1]
       post "/login", params: { authenticity_token: token, email_address: "real@example.com", password: "long-enough-pw" }
-      assert_redirected_to "/app"
+      assert_redirected_to "/visits"
     end
   end
 
@@ -134,14 +134,14 @@ class AuthTest < ActionDispatch::IntegrationTest
 
     travel 4.minutes do
       post "/login", params: { email_address: "one@example.com", password: "password-123" }
-      assert_redirected_to "/app"
+      assert_redirected_to "/visits"
     end
   end
 
   test "signup is rate limited to 5 per hour per IP" do
     5.times do |i|
       post "/signup", params: { user: { email_address: "bulk#{i}@example.com", password: "long-enough-pw" } }
-      assert_redirected_to "/app"
+      assert_redirected_to "/visits"
       delete "/logout"
     end
     assert_no_difference -> { User.count } do

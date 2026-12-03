@@ -1,4 +1,5 @@
 one:
+  uuid: 492858d8-93f8-5761-8c8f-6581e74018a4
   user: one
   patient: alex
   patient_name: Alex One
@@ -8,6 +9,7 @@ one:
   occurred_at: 2026-01-01 10:00:00
 
 with_transcript:
+  uuid: 344a0a64-e72f-53ae-abd5-0edc4ba449fb
   user: one
   patient: sam
   patient_name: Sam Two
@@ -20,6 +22,7 @@ with_transcript:
     Dr. Chen: Neuro exam is normal. Tension headache. Rest, hydration, ibuprofen.
 
 other_user_visit:
+  uuid: a3973f04-70ff-5a78-96cb-e0c6832eb348
   user: two
   patient: riley
   patient_name: Riley Other
