@@ -22,6 +22,7 @@ module Api
 
       ProviderResolver.current.authorize!(Current.user, :transcribe)
       transcriber = Transcription.from_settings(Current.user)
+      transcriber.usage_metadata = { visit_id: visit&.id } if visit && transcriber.respond_to?(:usage_metadata=)
       transcribed = transcriber.transcribe(file.tempfile.path,
                                            filename: file.original_filename.presence || "audio.webm",
                                            language: params[:language].presence)

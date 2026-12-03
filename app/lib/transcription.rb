@@ -10,6 +10,9 @@
 #   ActiveSupport::Notifications.subscribe("openscribe.stt_usage") do |event|
 #     event.payload # => { user_id:, provider:, model:, duration_seconds: }
 #   end
+#
+# Anything set in adapter.usage_metadata (for example { visit_id: 12 }) is
+# added to the payload.
 module Transcription
   class Error < ProviderError; end
 

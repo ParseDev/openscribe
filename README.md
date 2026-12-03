@@ -128,7 +128,8 @@ may point at a private network (for example an Ollama container) even when
   `user_id`, `provider`, `model`, `input_tokens`, `output_tokens` and
   `operation`. After every recording chunk it publishes `openscribe.stt_usage`
   with `user_id`, `provider`, `model` and `duration_seconds`. Subscribe with
-  `ActiveSupport::Notifications.subscribe` to meter usage.
+  `ActiveSupport::Notifications.subscribe` to meter usage. Both events also
+  carry `visit_id` when the request belongs to a visit.
 - `ProviderResolver` decides the effective provider, model, endpoint and key for
   each account, and which providers and models it may choose. Subclass it and set
   `Rails.application.config.x.openscribe.provider_resolver = "MyResolver"` in an

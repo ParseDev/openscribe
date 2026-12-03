@@ -15,6 +15,12 @@ module Transcription
     }.freeze
 
     attr_reader :provider, :model, :base_url, :user_id
+    # Extra fields for the usage notification, for example { visit_id: 12 }.
+    attr_writer :usage_metadata
+
+    def usage_metadata
+      @usage_metadata ||= {}
+    end
 
     def initialize(provider:, model:, api_key: nil, base_url: nil, trusted_base_url: false, user_id: nil,
                    poll_interval: 1.0, poll_timeout: 600)
@@ -93,6 +99,7 @@ module Transcription
     def publish_usage(result)
       ActiveSupport::Notifications.instrument(
         USAGE_EVENT,
+        **usage_metadata.to_h.symbolize_keys,
         user_id: user_id, provider: provider, model: model, duration_seconds: result.duration_seconds
       )
     rescue StandardError => e

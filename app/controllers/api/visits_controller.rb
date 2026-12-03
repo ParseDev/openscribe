@@ -61,6 +61,7 @@ module Api
       begin
         ProviderResolver.current.authorize!(@user, :generate)
         gateway = LlmGateway.from_settings(@user)
+        gateway.usage_metadata = { visit_id: @visit.id } if gateway.respond_to?(:usage_metadata=)
       rescue ProviderResolver::Denied => e
         return render_denied(e)
       rescue LlmGateway::Error => e

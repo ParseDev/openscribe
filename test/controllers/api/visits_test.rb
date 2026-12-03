@@ -203,6 +203,7 @@ class ApiVisitsTest < ActionDispatch::IntegrationTest
     assert_equal %w[subjective plan], visit.note_sections.map { |s| s["key"] }
     assert_equal [{ provider: "anthropic", model: "claude-sonnet-4-5", input_tokens: 120, output_tokens: 15, user_id: @user.id }],
                  usage.map { |payload| payload.slice(:provider, :model, :input_tokens, :output_tokens, :user_id) }
+    assert_equal [visit.id], usage.map { |payload| payload[:visit_id] }
   end
 
   test "a provider failure mid-stream becomes an error event without the upstream body" do

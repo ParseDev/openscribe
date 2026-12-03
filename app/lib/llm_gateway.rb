@@ -11,6 +11,9 @@
 #   ActiveSupport::Notifications.subscribe("openscribe.llm_usage") do |event|
 #     event.payload # => { user_id:, provider:, model:, input_tokens:, output_tokens:, operation: }
 #   end
+#
+# Anything set in #usage_metadata (for example { visit_id: 12 }) is added to
+# the payload.
 class LlmGateway
   class Error < ProviderError; end
 
@@ -18,6 +21,11 @@ class LlmGateway
   USAGE_EVENT = "openscribe.llm_usage"
 
   attr_reader :provider, :model, :base_url, :user_id
+  attr_writer :usage_metadata
+
+  def usage_metadata
+    @usage_metadata ||= {}
+  end
 
   def self.from_settings(user, resolver: ProviderResolver.current)
     config = resolver.llm_config(user)
@@ -152,6 +160,7 @@ class LlmGateway
     tokens = response.respond_to?(:tokens) ? response.tokens : nil
     ActiveSupport::Notifications.instrument(
       USAGE_EVENT,
+      **usage_metadata.to_h.symbolize_keys,
       user_id: user_id,
       provider: provider,
       model: model,
