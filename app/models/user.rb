@@ -7,6 +7,7 @@ class User < ApplicationRecord
   has_many :patients, dependent: :destroy
   has_many :settings, dependent: :destroy
   has_many :note_templates, dependent: :destroy
+  has_many :stream_sessions, dependent: :delete_all
 
   normalizes :email_address, with: ->(e) { e.to_s.strip.downcase }
 

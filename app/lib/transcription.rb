@@ -13,6 +13,25 @@
 #
 # Anything set in adapter.usage_metadata (for example { visit_id: 12 }) is
 # added to the payload.
+#
+# Live streaming (Soniox real-time models, Deepgram): the browser streams
+# audio straight to the provider over a WebSocket, so provider keys never
+# leave the server. adapter.streaming_session mints a short-lived credential
+# (a Soniox temporary API key, a Deepgram JWT) and returns
+# { provider:, model:, ws_url:, protocols:, config:, expires_at:, ... }.
+# Minting goes through the same ProviderResolver hooks as batch
+# (authorize!(:transcribe), stt_config, permit_stt!); openai_compatible and
+# any custom base URL never stream. Every mint is recorded as a
+# StreamSession, and the usage event fires once per session when the browser
+# reports how long it streamed:
+#
+#   { user_id:, provider:, model:, duration_seconds:, streaming: true, visit_id: }
+#
+# duration_seconds = min(seconds the browser reported, wall-clock seconds
+# since the session was minted, 4 hours), so a client cannot over- or
+# under-report past what the server observed. Sessions never reported are
+# closed by the next mint after 10 idle minutes and metered up to the last
+# transcript chunk received.
 module Transcription
   class Error < ProviderError; end
 
@@ -38,11 +57,15 @@ module Transcription
     },
     "deepgram" => {
       "label" => "Deepgram", "adapter" => "Deepgram",
-      "models" => %w[nova-3 nova-3-medical nova-2], "default" => "nova-3", "diarization" => "included"
+      "models" => %w[nova-3 nova-3-medical nova-2], "default" => "nova-3", "diarization" => "included",
+      # Every Deepgram model streams.
+      "streaming" => { "default" => "nova-3" }
     },
     "soniox" => {
       "label" => "Soniox", "adapter" => "Soniox",
-      "models" => %w[stt-async-v6], "default" => "stt-async-v6", "diarization" => "included"
+      "models" => %w[stt-rt-v6 stt-async-v6], "default" => "stt-async-v6", "diarization" => "included",
+      # Real-time models stream; async ones (the batch default) upload chunks.
+      "streaming" => { "default" => "stt-rt-v6", "pattern" => /\Astt-rt-/, "batch_model" => "stt-async-v6" }
     },
     "assemblyai" => {
       "label" => "AssemblyAI", "adapter" => "AssemblyAi",
@@ -58,6 +81,16 @@ module Transcription
   def self.needs_key?(provider) = spec(provider)&.fetch("needs_key", true) != false
   def self.models(provider) = Array(spec(provider)&.dig("models"))
   def self.default_model(provider) = spec(provider)&.dig("default")
+
+  # Whether +model+ streams live for +provider+ (base URLs are checked by the
+  # adapter: a custom endpoint never streams).
+  def self.streaming_model?(provider, model)
+    streaming = spec(provider)&.dig("streaming") or return false
+    pattern = streaming["pattern"]
+    pattern ? model.to_s.match?(pattern) : true
+  end
+
+  def self.streaming_default(provider) = spec(provider)&.dig("streaming", "default")
 
   def self.valid_model?(provider, model)
     spec(provider).present? && model.to_s.match?(MODEL_ID)
@@ -91,6 +124,9 @@ module Transcription
         "needs_base_url" => needs_base_url?(key),
         "base_url_placeholder" => entry["base_url_placeholder"],
         "diarization" => entry["diarization"],
+        "streaming" => entry.key?("streaming"),
+        "streaming_default" => streaming_default(key),
+        "streaming_models" => (entry["models"].select { |model| streaming_model?(key, model) } if entry["streaming"]),
         "custom_model" => true
       }.compact
     end

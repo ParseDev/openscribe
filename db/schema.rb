@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_240001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_240002) do
   create_table "note_templates", force: :cascade do |t|
     t.integer "user_id", null: false
     t.string "name", null: false
@@ -51,6 +51,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_240001) do
     t.index ["user_id"], name: "index_settings_on_user_id"
   end
 
+  create_table "stream_sessions", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "visit_id", null: false
+    t.string "provider", null: false
+    t.string "model", null: false
+    t.datetime "expires_at"
+    t.integer "last_seq", default: 0, null: false
+    t.datetime "last_activity_at"
+    t.float "reported_seconds"
+    t.float "metered_seconds"
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id", "finished_at"], name: "index_stream_sessions_on_user_id_and_finished_at"
+    t.index ["user_id"], name: "index_stream_sessions_on_user_id"
+    t.index ["visit_id"], name: "index_stream_sessions_on_visit_id"
+  end
+
   create_table "users", force: :cascade do |t|
     t.string "email_address", null: false
     t.string "password_digest", null: false
@@ -82,6 +100,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_240001) do
   add_foreign_key "patients", "users"
   add_foreign_key "sessions", "users"
   add_foreign_key "settings", "users"
+  add_foreign_key "stream_sessions", "users"
+  add_foreign_key "stream_sessions", "visits"
   add_foreign_key "visits", "patients"
   add_foreign_key "visits", "users"
 end

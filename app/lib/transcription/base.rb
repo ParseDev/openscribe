@@ -53,9 +53,37 @@ module Transcription
       result
     end
 
+    # Whether this adapter, with its current model and endpoint, can stream
+    # live from the browser. Overridden by the streaming adapters.
+    def streaming?
+      false
+    end
+
+    # Mints a short-lived credential for the browser. Returns
+    # { provider:, model:, ws_url:, protocols:, config:, expires_at:,
+    #   sample_rate:, keepalive_ms: }. Never returns the account's key.
+    def streaming_session(language: nil)
+      raise Error, "This speech-to-text provider does not stream live."
+    end
+
     private
 
     attr_reader :api_key
+
+    def streaming_language(language)
+      language = language.to_s.strip.presence
+      raise Error, "Enter a language code such as en or fr-CA." if language && !language.match?(LANGUAGE)
+
+      language
+    end
+
+    # The provider's expiry when it parses, else now + fallback seconds.
+    def expiry_from(value, fallback_seconds)
+      parsed = Time.zone.parse(value) if value.is_a?(String)
+      parsed || fallback_seconds.seconds.from_now
+    rescue ArgumentError
+      fallback_seconds.seconds.from_now
+    end
 
     def validate!
       if Transcription.needs_key?(provider) && api_key.empty?
@@ -108,7 +136,7 @@ module Transcription
 
     # Sends a request and returns the parsed JSON object (or nil for an empty
     # body). Upstream bodies never reach the error message.
-    def request_json(method, url, headers: {}, json: nil, body: nil, form: nil, expect: [200, 201, 204])
+    def request_json(method, url, headers: {}, json: nil, body: nil, form: nil, expect: [ 200, 201, 204 ])
       uri = URI.parse(url)
       NetworkGuard.http_start(uri) do |http|
         request = Net::HTTP.const_get(method.to_s.capitalize).new(uri.request_uri)
@@ -155,7 +183,7 @@ module Transcription
     end
 
     def multipart_file(bytes, filename)
-      [bytes, { filename: filename, content_type: content_type_for(filename) }]
+      [ bytes, { filename: filename, content_type: content_type_for(filename) } ]
     end
 
     # form: [[name, value], [name, bytes, { filename:, content_type: }], ...]
@@ -192,17 +220,17 @@ module Transcription
     # "Speaker 2"... in order of first appearance and merges consecutive
     # turns. With fewer than two speakers the plain text is returned.
     def format_speakers(segments)
-      segments = segments.map { |speaker, text| [speaker, text.to_s.strip] }.reject { |_, text| text.empty? }
+      segments = segments.map { |speaker, text| [ speaker, text.to_s.strip ] }.reject { |_, text| text.empty? }
       speakers = segments.map(&:first).compact.uniq
       return segments.map(&:last).join(" ").squeeze(" ") if speakers.size < 2
 
-      numbers = speakers.each_with_index.to_h { |speaker, index| [speaker, index + 1] }
+      numbers = speakers.each_with_index.to_h { |speaker, index| [ speaker, index + 1 ] }
       turns = []
       segments.each do |speaker, text|
         if turns.any? && turns.last[0] == speaker
           turns.last[1] << " " << text
         else
-          turns << [speaker, +text]
+          turns << [ speaker, +text ]
         end
       end
       turns.map { |speaker, text| "Speaker #{numbers.fetch(speaker, '?')}: #{text}" }.join("\n")

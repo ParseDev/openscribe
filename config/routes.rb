@@ -19,6 +19,9 @@ Rails.application.routes.draw do
       post :test, on: :collection
     end
     resources :transcriptions, only: :create
+    post "transcriptions/stream_session", to: "stream_sessions#create", as: :stream_sessions
+    post "transcriptions/stream_session/:id/finish", to: "stream_sessions#finish", as: :finish_stream_session
+    post "visits/:visit_id/transcript_chunks", to: "transcript_chunks#create", as: :visit_transcript_chunks
     resources :note_templates, only: %i[index show create update destroy] do
       post :draft, on: :collection
     end

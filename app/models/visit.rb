@@ -4,6 +4,7 @@ class Visit < ApplicationRecord
 
   belongs_to :user
   belongs_to :patient, optional: true, touch: true
+  has_many :stream_sessions, dependent: :delete_all
 
   before_validation { self.occurred_at ||= Time.current }
   before_validation :sync_patient
