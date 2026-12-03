@@ -17,7 +17,7 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
       [:patch, "/api/visits/#{visits(:one).id}"], [:delete, "/api/visits/#{visits(:one).id}"],
       [:post, "/api/visits/#{visits(:with_transcript).id}/generate"], [:get, "/api/settings"],
       [:put, "/api/settings"], [:post, "/api/settings/test"], [:post, "/api/transcribe"],
-      [:get, "/api/catalog"], [:get, "/api/me"]
+      [:get, "/api/catalog"], [:get, "/api/me"], [:get, "/api/patients"], [:post, "/api/patients"]
     ].each do |verb, path|
       send(verb, path)
       assert_response :unauthorized, "#{verb} #{path}"

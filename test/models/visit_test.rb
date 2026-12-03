@@ -1,8 +1,39 @@
 require "test_helper"
 
 class VisitTest < ActiveSupport::TestCase
-  test "requires patient name" do
-    assert_invalid Visit.new(patient_name: "")
+  test "a visit can start without a patient" do
+    visit = Visit.create!(user: users(:one))
+    assert_nil visit.patient
+    assert_nil visit.patient_name
+  end
+
+  test "patient_name alone attaches an existing patient or creates one" do
+    existing = Visit.create!(user: users(:one), patient_name: "  Alex   One ")
+    assert_equal patients(:alex), existing.patient
+    assert_equal "Alex One", existing.patient_name
+
+    assert_difference -> { users(:one).patients.count }, 1 do
+      created = Visit.create!(user: users(:one), patient_name: "Brand New")
+      assert_equal "Brand New", created.patient.name
+    end
+  end
+
+  test "patient_name mirrors the attached patient and clears on detach" do
+    visit = Visit.create!(user: users(:one))
+    visit.update!(patient: patients(:sam))
+    assert_equal "Sam Two", visit.patient_name
+    visit.update!(patient_id: nil)
+    assert_nil visit.patient_name
+  end
+
+  test "renaming a patient updates its visits" do
+    patients(:alex).update!(name: "Alex Renamed")
+    assert_equal "Alex Renamed", visits(:one).reload.patient_name
+  end
+
+  test "cannot attach another user's patient" do
+    visit = Visit.new(user: users(:one), patient: patients(:riley))
+    assert_invalid visit
   end
 
   test "occurred_at defaults" do

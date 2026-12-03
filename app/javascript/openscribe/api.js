@@ -133,6 +133,18 @@ export function deleteVisit(id) {
   return request(`/api/visits/${id}`, { method: "DELETE" });
 }
 
+export function fetchPatients(query = "", signal) {
+  const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+  return request(`/api/patients${qs}`, { signal });
+}
+
+export function createPatient(patient) {
+  return request("/api/patients", {
+    method: "POST",
+    body: JSON.stringify({ patient }),
+  });
+}
+
 export function fetchSettings() {
   return request("/api/settings");
 }

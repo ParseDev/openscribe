@@ -11,8 +11,7 @@ import {
 } from "@tabler/icons-react";
 import { testSettings, updateSettings } from "../api";
 import Modal from "./Modal";
-
-const CUSTOM = "__custom__";
+import Combobox from "./Combobox";
 
 const inputClass =
   "w-full rounded-lg border border-line bg-white px-3 py-2 font-mono text-[13px] text-ink placeholder:font-sans placeholder:text-slate-500 focus:border-sky focus:outline-none focus:ring-2 focus:ring-sky-soft/70";
@@ -56,53 +55,31 @@ function Managed({ id, value }) {
   );
 }
 
+// Type-ahead over the registry models; any other model ID can be typed in.
 function ModelPicker({ id, models, value, onChange, placeholder }) {
-  const listed = models.includes(value);
-  const [custom, setCustom] = useState(!listed && Boolean(value));
-
-  useEffect(() => {
-    setCustom(!models.includes(value) && Boolean(value));
-    // Only re-evaluate when the list changes (provider switch).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [models]);
-
-  const showInput = models.length === 0 || custom;
+  if (models.length === 0) {
+    return (
+      <input
+        id={id}
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className={inputClass}
+      />
+    );
+  }
   return (
-    <>
-      {models.length > 0 && (
-        <Select
-          id={id}
-          value={custom ? CUSTOM : value}
-          onChange={(next) => {
-            if (next === CUSTOM) {
-              setCustom(true);
-              onChange("");
-            } else {
-              setCustom(false);
-              onChange(next);
-            }
-          }}
-        >
-          {models.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-          <option value={CUSTOM}>Custom model ID...</option>
-        </Select>
-      )}
-      {showInput && (
-        <input
-          id={models.length === 0 ? id : `${id}-custom`}
-          type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          aria-label="Custom model ID"
-          className={`${models.length > 0 ? "mt-2 " : ""}${inputClass}`}
-        />
-      )}
-    </>
+    <Combobox
+      id={id}
+      value={value}
+      options={models}
+      allowCustom
+      onChange={(next) => onChange(next)}
+      placeholder={placeholder}
+      emptyMessage="Type any model ID"
+      inputClassName="font-mono text-[13px]! placeholder:font-sans"
+    />
   );
 }
 
@@ -352,7 +329,7 @@ export default function SettingsModal({ open, onClose, settings, catalog, onSave
             )}
             {!managed.has("model") && (currentProv.models || []).length > 0 && (
               <p className="mt-1 text-[12px] text-slate-500">
-                From the model registry. Pick Custom model ID for anything newer.
+                From the model registry. Type any other model ID to use it.
               </p>
             )}
           </div>

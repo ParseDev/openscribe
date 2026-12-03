@@ -52,9 +52,24 @@ class ApiVisitsTest < ActionDispatch::IntegrationTest
     assert_response :no_content
   end
 
-  test "create rejects missing patient" do
-    post "/api/visits", params: { visit: { provider_name: "Dr. X" } }
+  test "create without a patient, then attach one" do
+    post "/api/visits", params: { visit: { provider_name: "Dr. X", specialty: "Cardiology" } }
+    assert_response :created
+    body = JSON.parse(response.body)
+    assert_nil body["patient_id"]
+    assert_nil body["patient_name"]
+
+    patch "/api/visits/#{body["id"]}", params: { visit: { patient_id: patients(:sam).id } }
+    assert_response :success
+    body = JSON.parse(response.body)
+    assert_equal patients(:sam).id, body["patient_id"]
+    assert_equal "Sam Two", body["patient_name"]
+  end
+
+  test "cannot attach another user's patient" do
+    patch "/api/visits/#{visits(:one).id}", params: { visit: { patient_id: patients(:riley).id } }
     assert_response :unprocessable_entity
+    assert_equal patients(:alex), visits(:one).reload.patient
   end
 
   test "update rejects malformed note" do

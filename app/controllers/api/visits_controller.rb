@@ -141,13 +141,13 @@ module Api
 
     def visit_params
       params.expect(visit: [
-        :patient_name, :provider_name, :specialty, :occurred_at,
+        :patient_id, :patient_name, :provider_name, :specialty, :occurred_at,
         :status, :transcript, :model_used, note: {}
       ])
     end
 
     def summary(visit)
-      visit.as_json(only: %w[id patient_name provider_name specialty occurred_at
+      visit.as_json(only: %w[id patient_id patient_name provider_name specialty occurred_at
                              status model_used updated_at]).merge(
         "has_note" => visit.note.present?,
         "preview" => visit.note_sections.first&.dig("markdown").to_s[0, 120]
@@ -155,7 +155,7 @@ module Api
     end
 
     def payload(visit)
-      visit.as_json(only: %w[id patient_name provider_name specialty occurred_at
+      visit.as_json(only: %w[id patient_id patient_name provider_name specialty occurred_at
                              status transcript note model_used created_at updated_at])
     end
 

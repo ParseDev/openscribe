@@ -3,11 +3,13 @@ class Visit < ApplicationRecord
   MAX_TRANSCRIPT_LENGTH = 60_000
 
   belongs_to :user
+  belongs_to :patient, optional: true, touch: true
 
   before_validation { self.occurred_at ||= Time.current }
+  before_validation :sync_patient
 
-  validates :patient_name, presence: true
   validates :status, inclusion: { in: STATUSES }
+  validate :patient_belongs_to_owner
   validates :transcript, length: { maximum: MAX_TRANSCRIPT_LENGTH,
                                    message: "is too long (maximum is 60,000 characters)" }
   validate :note_shape
@@ -17,6 +19,27 @@ class Visit < ApplicationRecord
   end
 
   private
+
+  # A visit can exist without a patient. Setting patient_id attaches a patient;
+  # setting only patient_name (older API clients, sample data) attaches the
+  # owner's patient with that name, creating it if needed. patient_name always
+  # mirrors the attached patient.
+  def sync_patient
+    if patient_id_changed? || !patient_name_changed?
+      self.patient_name = patient&.name
+    elsif patient_name.to_s.squish.empty?
+      self.patient = nil
+      self.patient_name = nil
+    elsif user
+      name = patient_name.to_s.squish
+      self.patient = user.patients.find_by(name: name) || user.patients.new(name: name)
+      self.patient_name = patient.name
+    end
+  end
+
+  def patient_belongs_to_owner
+    errors.add(:patient, "must belong to you") if patient && patient.user_id != user_id
+  end
 
   def note_shape
     return if note.nil?

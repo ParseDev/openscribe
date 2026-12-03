@@ -17,6 +17,7 @@ function SectionCard({
   isAnyStreaming,
   onSaveSection,
   onRegenerateSection,
+  onOpenTranscript,
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(section.markdown || "");
@@ -275,8 +276,17 @@ export default function NotePanel({
           <p className="mt-1.5 max-w-sm text-[13.5px] leading-relaxed text-slate-500">
             {visit?.transcript?.trim()
               ? "Your transcript is ready. Generate a structured note to stream each section live."
-              : "Record audio or paste a visit transcript on the left, then generate your note."}
+              : "Record audio or paste a transcript, then generate your note."}
           </p>
+          {!visit?.transcript?.trim() && onOpenTranscript && (
+            <button
+              type="button"
+              onClick={onOpenTranscript}
+              className="mt-5 inline-flex items-center gap-2 rounded-lg border border-line bg-white px-4 py-2 text-[13.5px] font-semibold text-ink transition hover:bg-muted cursor-pointer"
+            >
+              Open transcript
+            </button>
+          )}
           <button
             type="button"
             onClick={onGenerateFull}
