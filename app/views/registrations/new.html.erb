@@ -34,4 +34,7 @@
   <%= form.submit "Create account", class: "button" %>
 <% end %>
 
+<%# Optional sign-in options (for example single sign-on) from a plugin or engine. %>
+<%= render "auth/extra_providers" if lookup_context.exists?("extra_providers", ["auth"], true) %>
+
 <p class="switch">Already have an account? <%= link_to "Log in", login_path %></p>

@@ -20,4 +20,7 @@
   <%= form.submit "Log in", class: "button" %>
 <% end %>
 
+<%# Optional sign-in options (for example single sign-on) from a plugin or engine. %>
+<%= render "auth/extra_providers" if lookup_context.exists?("extra_providers", ["auth"], true) %>
+
 <p class="switch">New to OpenScribe? <%= link_to "Create an account", signup_path %></p>

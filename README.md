@@ -133,6 +133,19 @@ may point at a private network (for example an Ollama container) even when
   each account, and which providers and models it may choose. Subclass it and set
   `Rails.application.config.x.openscribe.provider_resolver = "MyResolver"` in an
   initializer to limit models per user without changing core code.
+- `ProviderResolver#authorize!(user, operation)` runs before every request that
+  reaches a provider (`:generate`, `:transcribe`, `:test`). Raise
+  `ProviderResolver::Denied.new(message, status:, details:)` to refuse it; the
+  API answers with that status and `{ "error": message }` merged with
+  `details`. A `details[:link]` of `{ label:, href: }` (a same-origin path) is
+  shown as a link next to the error in the workspace.
+- `ProviderResolver#managed_fields(user)` lists the Settings fields a user
+  cannot change. Settings shows them as set by the administrator, and the API
+  ignores them on update.
+- `Rails.application.config.x.openscribe.account_links = [{ label:, href: }]`
+  adds same-origin links to the workspace account menu.
+- An engine or plugin can add sign-in options under the log-in and sign-up
+  forms by providing the partial `auth/_extra_providers`.
 
 ## Privacy
 

@@ -8,6 +8,10 @@
   <%= csp_meta_tag %>
   <meta name="openscribe-user-email" content="<%= current_user.email_address %>">
   <meta name="openscribe-hosted" content="<%= Deployment.hosted? %>">
+  <% account_links = Array(Rails.configuration.x.openscribe.account_links) %>
+  <% if account_links.any? %>
+    <meta name="openscribe-account-links" content="<%= account_links.map { |link| link.to_h.slice(:label, :href, "label", "href") }.to_json %>">
+  <% end %>
   <% if Rails.env.development? %>
     <meta property="csp-nonce" nonce="<%= content_security_policy_nonce %>">
   <% end %>

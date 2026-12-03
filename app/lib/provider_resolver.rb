@@ -10,8 +10,24 @@
 #   Rails.application.config.x.openscribe.provider_resolver = "PlanProviderResolver"
 #
 # Raise ProviderError from permit_llm!/permit_stt! to refuse a choice; the
-# message is shown to the user.
+# message is shown to the user. Override authorize! to refuse a whole request
+# (for example a usage limit) before any provider is called.
 class ProviderResolver
+  # Raised by authorize! to refuse a request. The API answers with +status+
+  # and a JSON body of { error: message } merged with +details+, for example
+  # { link: { label: "Learn more", href: "/help" } } (the workspace shows the
+  # link next to the error).
+  class Denied < StandardError
+    attr_reader :status, :details
+
+    def initialize(message = "This request is not allowed.", status: :forbidden, details: {})
+      super(message)
+      @status = status
+      @details = details
+    end
+  end
+
+  OPERATIONS = %i[generate transcribe test].freeze
   LlmConfig = Struct.new(:provider, :model, :api_key, :base_url, :trusted_base_url, keyword_init: true)
   SttConfig = Struct.new(:provider, :model, :api_key, :base_url, :trusted_base_url, :reuses_llm_key,
                          keyword_init: true)
@@ -24,6 +40,22 @@ class ProviderResolver
     else configured
     end
     klass.is_a?(Class) ? klass.new : klass
+  end
+
+  # ---- Requests -----------------------------------------------------------
+
+  # Called before every request that reaches a provider: :generate (a note
+  # or a section), :transcribe (an audio chunk) and :test (Settings > Test).
+  # Raise Denied to refuse it. The default allows everything.
+  def authorize!(_user, _operation)
+    true
+  end
+
+  # Settings API fields this user cannot change, shown in Settings as set by
+  # the administrator. Values come from llm_config/stt_config, and keys are
+  # never sent to the browser. The default is the server-managed fields.
+  def managed_fields(_user)
+    ManagedSettings.fields
   end
 
   # ---- Chat ---------------------------------------------------------------

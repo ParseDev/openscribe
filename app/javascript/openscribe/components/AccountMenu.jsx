@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { IconChevronDown, IconLogout, IconUserCircle } from "@tabler/icons-react";
-import { logout } from "../api";
+import { IconChevronDown, IconExternalLink, IconLogout, IconUserCircle } from "@tabler/icons-react";
+import { accountLinks, logout } from "../api";
+
+const EXTRA_LINKS = accountLinks();
 
 export default function AccountMenu({ email }) {
   const [open, setOpen] = useState(false);
@@ -54,6 +56,17 @@ export default function AccountMenu({ email }) {
             <p className="text-[11.5px] text-slate-500">Signed in as</p>
             <p className="truncate text-[13px] font-medium text-ink">{email}</p>
           </div>
+          {EXTRA_LINKS.map((link) => (
+            <a
+              key={link.href}
+              role="menuitem"
+              href={link.href}
+              className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-[13px] text-ink hover:bg-[#f7faff]"
+            >
+              <IconExternalLink size={15} stroke={1.8} className="text-slate-600" />
+              <span>{link.label}</span>
+            </a>
+          ))}
           <button
             type="button"
             role="menuitem"

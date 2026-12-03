@@ -11,7 +11,7 @@ module Api
       render json: {
         providers: providers,
         stt_providers: stt,
-        managed: ManagedSettings.fields,
+        managed: resolver.managed_fields(user),
         templates: NoteTemplates::TEMPLATES.transform_values { |t| { "label" => t["label"], "sections" => t["sections"] } }
       }
     end

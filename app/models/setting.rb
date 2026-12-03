@@ -45,20 +45,21 @@ class Setting < ApplicationRecord
     managed = ManagedSettings.values
     llm = resolver.llm_config(user)
     stt = resolver.stt_config(user)
+    locked = resolver.managed_fields(user)
     {
       "provider" => llm.provider,
-      "model" => managed["llm.model"] || stored["llm.model"],
+      "model" => locked.include?("model") ? llm.model : stored["llm.model"],
       "base_url" => public_base_url(llm.base_url),
       "template" => stored["llm.template"],
       "api_key_set" => llm.api_key.present?,
       "stt_provider" => stt.provider,
-      "stt_model" => managed["stt.model"] || stored["stt.model"] || stored["llm.transcription_model"],
+      "stt_model" => locked.include?("stt_model") ? stt.model : (stored["stt.model"] || stored["llm.transcription_model"]),
       "stt_base_url" => public_base_url(managed["stt.base_url"] || stored["stt.base_url"]),
-      "stt_api_key_set" => (managed["stt.api_key"] || stored["stt.api_key"]).present?,
+      "stt_api_key_set" => (locked.include?("stt_api_key") ? stt.api_key : stored["stt.api_key"]).present?,
       "stt_uses_llm_key" => stt.reuses_llm_key == true,
       # Kept for older clients: the effective speech-to-text model.
       "transcription_model" => stt.model,
-      "managed" => ManagedSettings.fields
+      "managed" => locked
     }
   end
 

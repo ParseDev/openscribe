@@ -21,6 +21,7 @@ module Api
       permitted[:stt_model] = legacy_model if legacy_model && !permitted.key?(:stt_model)
 
       refuse_managed_changes!(permitted)
+      drop_locked_fields!(user, permitted)
       Setting.transaction do
         update_llm(user, permitted)
         update_stt(user, permitted)
@@ -33,6 +34,7 @@ module Api
     end
 
     def test
+      resolver.authorize!(Current.user, :test)
       LlmGateway.from_settings(Current.user).test_connection
       render json: { ok: true }
     rescue ProviderError => e
@@ -58,6 +60,12 @@ module Api
 
         raise ProviderError, "#{LABELS.fetch(field)} is set by your administrator."
       end
+    end
+
+    # Fields a custom resolver locks for this user are ignored, since the
+    # resolver supplies their values.
+    def drop_locked_fields!(user, permitted)
+      (resolver.managed_fields(user) - ManagedSettings.fields).each { |field| permitted.delete(field.to_sym) }
     end
 
     def update_llm(user, permitted)

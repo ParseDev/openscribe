@@ -14,6 +14,26 @@ export function isHosted() {
   return metaContent("openscribe-hosted") === "true";
 }
 
+// Extra account menu links a deployment adds through
+// config.x.openscribe.account_links, for example [{label, href}].
+export function accountLinks() {
+  try {
+    const links = JSON.parse(metaContent("openscribe-account-links") || "[]");
+    return Array.isArray(links)
+      ? links.filter((link) => link?.label && typeof link.href === "string" && link.href.startsWith("/"))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+// A same-origin link the API attached to an error, as { label, href }.
+export function errorLink(data) {
+  const link = data?.link;
+  if (!link?.label || typeof link.href !== "string" || !link.href.startsWith("/")) return null;
+  return { label: String(link.label), href: link.href };
+}
+
 // The session ended or never existed: send the browser to the login page.
 function redirectToLogin() {
   window.location.assign("/login");
@@ -170,15 +190,19 @@ export async function streamGenerate(
 
   if (!res.ok) {
     let message = `Generation failed (${res.status})`;
+    let data = null;
     try {
-      const data = await res.json();
+      data = await res.json();
       message =
         data?.error ||
         (Array.isArray(data?.errors) ? data.errors.join(", ") : message);
     } catch {
       // ignore parse failure
     }
-    throw new Error(message);
+    const err = new Error(message);
+    err.status = res.status;
+    err.data = data;
+    throw err;
   }
 
   if (!res.body || !res.headers.get("content-type")?.startsWith("text/event-stream")) {

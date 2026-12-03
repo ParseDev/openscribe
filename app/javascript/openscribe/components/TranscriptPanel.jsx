@@ -9,7 +9,7 @@ import {
   IconLoader2,
   IconDeviceFloppy,
 } from "@tabler/icons-react";
-import { transcribeAudio } from "../api";
+import { errorLink, transcribeAudio } from "../api";
 
 function formatTimer(seconds) {
   const m = Math.floor(seconds / 60);
@@ -32,6 +32,7 @@ export default function TranscriptPanel({
   const [transcribing, setTranscribing] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [audioError, setAudioError] = useState("");
+  const [audioErrorLink, setAudioErrorLink] = useState(null);
 
   const recorderRef = useRef(null);
   const streamRef = useRef(null);
@@ -75,6 +76,7 @@ export default function TranscriptPanel({
 
   const startRecording = async () => {
     setAudioError("");
+    setAudioErrorLink(null);
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setAudioError("Audio recording is not supported in this browser. Paste the transcript below instead.");
       return;
@@ -131,6 +133,7 @@ export default function TranscriptPanel({
           }
         } catch (err) {
           setAudioError(err.message || "Transcription failed. Check provider settings or paste text below.");
+          setAudioErrorLink(errorLink(err.data));
         } finally {
           setTranscribing(false);
         }
@@ -243,7 +246,17 @@ export default function TranscriptPanel({
       {audioError && (
         <div className="mx-3.5 mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12px] leading-snug text-red-700">
           <IconAlertCircle size={15} stroke={1.9} className="mt-0.5 shrink-0" />
-          <span>{audioError}</span>
+          <span>
+            {audioError}
+            {audioErrorLink && (
+              <>
+                {" "}
+                <a href={audioErrorLink.href} className="font-semibold underline">
+                  {audioErrorLink.label}
+                </a>
+              </>
+            )}
+          </span>
         </div>
       )}
 

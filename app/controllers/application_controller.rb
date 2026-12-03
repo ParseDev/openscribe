@@ -31,7 +31,19 @@ class ApplicationController < ActionController::Base
     end
   end
 
+  # A ProviderResolver refused the request (see ProviderResolver#authorize!).
+  rescue_from ProviderResolver::Denied, with: :render_denied
+
   private
+    def render_denied(denied)
+      body = (denied.details || {}).merge(error: denied.message)
+      if api_request?
+        render json: body, status: denied.status
+      else
+        render plain: denied.message, status: denied.status
+      end
+    end
+
     def render_rate_limited_json
       render json: { error: "Too many requests. Try again later." }, status: :too_many_requests
     end

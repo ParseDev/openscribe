@@ -17,6 +17,7 @@ import {
   createVisit,
   currentUserEmail,
   deleteVisit,
+  errorLink,
   fetchCatalog,
   fetchSettings,
   fetchVisit,
@@ -75,7 +76,12 @@ export default function App() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingNote, setStreamingNote] = useState(null);
   const [activeSectionKey, setActiveSectionKey] = useState(null);
-  const [errorBanner, setErrorBanner] = useState("");
+  const [errorBanner, setErrorBannerText] = useState("");
+  const [errorBannerLink, setErrorBannerLink] = useState(null);
+  const setErrorBanner = useCallback((message, link = null) => {
+    setErrorBannerText(message);
+    setErrorBannerLink(message ? link : null);
+  }, []);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const abortRef = useRef(null);
@@ -342,7 +348,7 @@ export default function App() {
       }
     } catch (err) {
       if (abortRef.current === controller && err.name !== "AbortError") {
-        setErrorBanner(err.message || "Streaming connection interrupted.");
+        setErrorBanner(err.message || "Streaming connection interrupted.", errorLink(err.data));
       }
     } finally {
       if (abortRef.current === controller) {
@@ -639,7 +645,15 @@ export default function App() {
                     <span>{errorBanner}</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    {/key|provider|model|settings|base url/i.test(errorBanner) && (
+                    {errorBannerLink && (
+                      <a
+                        href={errorBannerLink.href}
+                        className="rounded-md border border-red-200 bg-white px-2.5 py-1 text-[12px] font-semibold text-red-700 hover:bg-red-100"
+                      >
+                        {errorBannerLink.label}
+                      </a>
+                    )}
+                    {!errorBannerLink && /key|provider|model|settings|base url/i.test(errorBanner) && (
                       <button
                         type="button"
                         onClick={() => setSettingsOpen(true)}

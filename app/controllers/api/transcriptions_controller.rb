@@ -20,6 +20,7 @@ module Api
       # visit never costs a transcription.
       visit = Current.user.visits.find(params[:visit_id]) if params[:visit_id].present?
 
+      ProviderResolver.current.authorize!(Current.user, :transcribe)
       transcriber = Transcription.from_settings(Current.user)
       transcribed = transcriber.transcribe(file.tempfile.path,
                                            filename: file.original_filename.presence || "audio.webm",

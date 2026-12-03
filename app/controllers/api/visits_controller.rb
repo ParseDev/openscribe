@@ -59,7 +59,10 @@ module Api
       end
 
       begin
+        ProviderResolver.current.authorize!(@user, :generate)
         gateway = LlmGateway.from_settings(@user)
+      rescue ProviderResolver::Denied => e
+        return render_denied(e)
       rescue LlmGateway::Error => e
         return render json: { errors: [e.message] }, status: :unprocessable_entity
       end
