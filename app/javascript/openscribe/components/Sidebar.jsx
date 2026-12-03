@@ -18,6 +18,7 @@ export default function Sidebar({
   onSearchChange,
   onSelectVisit,
   onNewVisit,
+  creatingVisit = false,
   onOpenSettings,
   settings,
   catalog,
@@ -50,7 +51,8 @@ export default function Sidebar({
         <button
           type="button"
           onClick={onNewVisit}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-[13.5px] font-semibold text-white transition hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-sky focus:ring-offset-1 cursor-pointer"
+          disabled={creatingVisit}
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-[13.5px] font-semibold text-white transition hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-sky focus:ring-offset-1 disabled:opacity-70 cursor-pointer"
         >
           <IconPlus size={16} stroke={2.2} />
           <span>New visit</span>
@@ -141,7 +143,9 @@ export default function Sidebar({
                         active ? "text-primary" : "text-ink"
                       }`}
                     >
-                      {visit.patient_name}
+                      {visit.patient_name || (
+                        <span className="font-medium text-slate-400 italic">No patient yet</span>
+                      )}
                     </span>
                     <StatusChip status={visit.status} />
                   </div>

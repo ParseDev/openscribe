@@ -1,5 +1,6 @@
 one:
   user: one
+  patient: alex
   patient_name: Alex One
   provider_name: Dr. Okafor
   specialty: Family Medicine
@@ -8,6 +9,7 @@ one:
 
 with_transcript:
   user: one
+  patient: sam
   patient_name: Sam Two
   provider_name: Dr. Chen
   status: draft
@@ -19,6 +21,7 @@ with_transcript:
 
 other_user_visit:
   user: two
+  patient: riley
   patient_name: Riley Other
   provider_name: Dr. Lane
   status: draft

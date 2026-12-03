@@ -10,7 +10,16 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_220758) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_230000) do
+  create_table "patients", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "name", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id", "name"], name: "index_patients_on_user_id_and_name"
+    t.index ["user_id"], name: "index_patients_on_user_id"
+  end
+
   create_table "sessions", force: :cascade do |t|
     t.integer "user_id", null: false
     t.string "ip_address"
@@ -39,7 +48,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_220758) do
   end
 
   create_table "visits", force: :cascade do |t|
-    t.string "patient_name", null: false
+    t.string "patient_name"
     t.string "provider_name"
     t.string "specialty"
     t.datetime "occurred_at"
@@ -50,12 +59,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_220758) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
+    t.integer "patient_id"
     t.index ["occurred_at"], name: "index_visits_on_occurred_at"
+    t.index ["patient_id"], name: "index_visits_on_patient_id"
     t.index ["user_id", "occurred_at"], name: "index_visits_on_user_id_and_occurred_at"
     t.index ["user_id"], name: "index_visits_on_user_id"
   end
 
+  add_foreign_key "patients", "users"
   add_foreign_key "sessions", "users"
   add_foreign_key "settings", "users"
+  add_foreign_key "visits", "patients"
   add_foreign_key "visits", "users"
 end

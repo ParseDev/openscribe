@@ -14,6 +14,7 @@ Rails.application.routes.draw do
     resources :visits, except: %i[new edit] do
       member { post :generate }
     end
+    resources :patients, only: %i[index create update]
     resource :settings, only: %i[show update], controller: "settings" do
       post :test, on: :collection
     end

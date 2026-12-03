@@ -14,6 +14,7 @@ import {
   IconUser,
 } from "@tabler/icons-react";
 import {
+  createPatient,
   createVisit,
   currentUserEmail,
   deleteVisit,
@@ -31,11 +32,16 @@ import Sidebar from "./components/Sidebar";
 import TranscriptPanel from "./components/TranscriptPanel";
 import NotePanel from "./components/NotePanel";
 import SettingsModal from "./components/SettingsModal";
-import NewVisitModal from "./components/NewVisitModal";
+import PatientPicker from "./components/PatientPicker";
+import Combobox from "./components/Combobox";
+import SPECIALTIES from "./specialties";
 import AccountMenu from "./components/AccountMenu";
 import HostedNotice from "./components/HostedNotice";
 
 const USER_EMAIL = currentUserEmail();
+// Header metadata fields: read as text until hovered or focused.
+const compactField =
+  "py-1! pl-8! text-[12.5px]! border-transparent! bg-transparent! text-slate-600! hover:border-line! hover:bg-white! focus:border-sky! focus:bg-white! focus:text-ink!";
 const HOSTED = isHosted();
 
 function getInitialVisitId() {
@@ -69,7 +75,8 @@ export default function App() {
   const [catalog, setCatalog] = useState(null);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [newVisitOpen, setNewVisitOpen] = useState(false);
+  const [creatingVisit, setCreatingVisit] = useState(false);
+  const [justCreatedId, setJustCreatedId] = useState(null);
   const [transcriptCollapsed, setTranscriptCollapsed] = useState(false);
   const [templateOverride, setTemplateOverride] = useState(null);
 
@@ -171,6 +178,7 @@ export default function App() {
       const exists = prev.some((v) => v.id === updated.id);
       const item = {
         id: updated.id,
+        patient_id: updated.patient_id,
         patient_name: updated.patient_name,
         provider_name: updated.provider_name,
         specialty: updated.specialty,
@@ -202,11 +210,55 @@ export default function App() {
     syncSummary(updated);
   };
 
-  const handleCreateVisit = async (payload) => {
-    const created = await createVisit(payload);
-    syncSummary(created);
-    selectVisit(created.id);
+  // New visits open straight away; the patient is attached afterwards.
+  // Clinician and specialty carry over from the most recent visit.
+  const handleNewVisit = async () => {
+    if (creatingVisit) return;
+    setCreatingVisit(true);
+    try {
+      const latest = visits[0];
+      const created = await createVisit({
+        status: "draft",
+        provider_name: latest?.provider_name || null,
+        specialty: latest?.specialty || null,
+      });
+      if (search) setSearch("");
+      syncSummary(created);
+      setJustCreatedId(created.id);
+      selectVisit(created.id);
+    } catch (err) {
+      setErrorBanner(err.message || "Could not create visit.");
+    } finally {
+      setCreatingVisit(false);
+    }
   };
+
+  const handleVisitFields = async (changes) => {
+    if (!visit) return;
+    const id = visit.id;
+    try {
+      const updated = await updateVisit(id, changes);
+      const fields = Object.fromEntries(
+        [...Object.keys(changes), "patient_id", "patient_name"].map((key) => [key, updated[key]])
+      );
+      acceptVisitUpdate(updated, fields);
+    } catch (err) {
+      if (selectedRef.current === id) setErrorBanner(err.message || "Could not update visit.");
+    }
+  };
+
+  const handleCreatePatient = async (name) => {
+    try {
+      const patient = await createPatient({ name });
+      await handleVisitFields({ patient_id: patient.id });
+    } catch (err) {
+      setErrorBanner(err.message || "Could not create patient.");
+    }
+  };
+
+  const clinicianOptions = [...new Set(visits.map((v) => v.provider_name).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b)
+  );
 
   const handleSaveTranscript = async (nextTranscript) => {
     if (!visit) return;
@@ -384,7 +436,8 @@ export default function App() {
         onSearchChange={setSearch}
         onSelectVisit={selectVisit}
         hiddenOnMobile={Boolean(selectedId)}
-        onNewVisit={() => setNewVisitOpen(true)}
+        onNewVisit={handleNewVisit}
+        creatingVisit={creatingVisit}
         onOpenSettings={() => setSettingsOpen(true)}
         settings={settings}
         catalog={catalog}
@@ -405,7 +458,7 @@ export default function App() {
               <>
                 <span className="hidden text-slate-300 md:inline">/</span>
                 <span className="hidden truncate font-medium text-slate-600 md:inline">
-                  {visit.patient_name}
+                  {visit.patient_name || "New visit"}
                 </span>
               </>
             )}
@@ -499,9 +552,15 @@ export default function App() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 max-w-full">
                   <div className="flex flex-wrap items-center gap-3">
-                    <h1 className="min-w-0 truncate text-[23px] font-bold leading-tight tracking-[-0.025em] text-ink">
-                      {visit.patient_name}
-                    </h1>
+                    <PatientPicker
+                      key={visit.id}
+                      visit={visit}
+                      autoOpen={justCreatedId === visit.id && !visit.patient_id}
+                      disabled={isStreaming}
+                      onAttach={(patientId) => handleVisitFields({ patient_id: patientId })}
+                      onCreate={handleCreatePatient}
+                      onDetach={() => handleVisitFields({ patient_id: null })}
+                    />
 
                     <div className="relative inline-flex items-center">
                       <select
@@ -530,18 +589,43 @@ export default function App() {
                   </div>
 
                   <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12.5px] text-slate-500">
-                    {visit.provider_name && (
-                      <span className="inline-flex items-center gap-1.5">
-                        <IconUser size={14} stroke={1.8} className="text-slate-400" />
-                        {visit.provider_name}
-                      </span>
-                    )}
-                    {visit.specialty && (
-                      <span className="inline-flex items-center gap-1.5">
-                        <IconStethoscope size={14} stroke={1.8} className="text-slate-400" />
-                        {visit.specialty}
-                      </span>
-                    )}
+                    <div className="w-[190px]">
+                      <Combobox
+                        key={`clinician-${visit.id}`}
+                        ariaLabel="Clinician"
+                        placeholder="Add clinician"
+                        value={visit.provider_name || ""}
+                        options={clinicianOptions}
+                        allowCustom
+                        disabled={isStreaming}
+                        emptyMessage="Type a clinician name"
+                        icon={<IconUser size={14} stroke={1.8} />}
+                        inputClassName={compactField}
+                        onChange={(next) => {
+                          if ((next || null) !== (visit.provider_name || null)) {
+                            handleVisitFields({ provider_name: next || null });
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="w-[230px]">
+                      <Combobox
+                        key={`specialty-${visit.id}`}
+                        ariaLabel="Specialty"
+                        placeholder="Add specialty"
+                        value={visit.specialty || ""}
+                        options={SPECIALTIES}
+                        allowCustom
+                        disabled={isStreaming}
+                        icon={<IconStethoscope size={14} stroke={1.8} />}
+                        inputClassName={compactField}
+                        onChange={(next) => {
+                          if ((next || null) !== (visit.specialty || null)) {
+                            handleVisitFields({ specialty: next || null });
+                          }
+                        }}
+                      />
+                    </div>
                     {visit.occurred_at && (
                       <span className="inline-flex items-center gap-1.5">
                         <IconCalendar size={14} stroke={1.8} className="text-slate-400" />
@@ -717,12 +801,6 @@ export default function App() {
         settings={settings}
         catalog={catalog}
         onSaved={setSettings}
-      />
-
-      <NewVisitModal
-        open={newVisitOpen}
-        onClose={() => setNewVisitOpen(false)}
-        onCreate={handleCreateVisit}
       />
     </div>
   );

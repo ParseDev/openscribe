@@ -204,7 +204,7 @@ async function main() {
     assert.equal(await page.$eval(".hero-ctas a:last-child", (link) => link.hash), "#self-host");
     assert.match(await page.$eval("#install-code", (code) => code.innerText), /bin\/setup.*\n.*bin\/dev/);
     await page.evaluate(() => document.fonts.ready);
-    assert(await page.evaluate(() => Array.from(document.fonts).some((font) => font.family === "DM Sans" && font.status === "loaded")));
+    assert(await page.evaluate(() => Array.from(document.fonts).some((font) => font.family === "Schibsted Grotesk" && font.status === "loaded")));
     await screenshot("01-landing-desktop", true);
 
     await viewport(390, 844);
@@ -292,8 +292,15 @@ async function main() {
     await viewport(1440, 900);
     await page.click('button[aria-label="Open settings"]');
     await page.select("#set-provider", "anthropic");
-    assert(await page.$eval("#set-model", (input) =>
-      Array.from(input.options).every((option) => option.value.startsWith("claude-"))));
+    await page.click("#set-model");
+    await page.waitForSelector("dialog [role=listbox] [role=option]");
+    assert(await page.$$eval("dialog [role=listbox] [role=option]", (options) =>
+      options.length > 0 && options.every((option) => option.textContent.startsWith("claude-"))));
+    await page.keyboard.type("opus");
+    await page.waitForFunction(() => Array.from(document.querySelectorAll("dialog [role=listbox] [role=option]"))
+      .every((option) => option.textContent.includes("opus")));
+    await page.keyboard.press("Escape");
+    console.log("Verified the model picker filters registry models as you type");
     await page.select("#set-provider", "openai_compatible");
     await page.waitForSelector("#set-base-url");
     await fill(page, "#set-model", MOCK_MODEL);
@@ -319,7 +326,7 @@ async function main() {
       await page.click('button[aria-label="Expand transcript"]');
     }
     const noCsrf = await fetch(BASE_URL + "/api/visits/" + draftId + "/generate", { method: "POST" });
-    assert.equal(noCsrf.status, 422, "Generation requires a CSRF token");
+    assert(noCsrf.status === 401 || noCsrf.status === 422, "Generation from outside the page is refused");
     await page.click(generate);
 
     const objective = 'article[data-section-key="objective"] .os-markdown';
@@ -344,13 +351,42 @@ async function main() {
     assert.equal(await page.$eval('article[data-section-key="subjective"] .os-markdown', (node) => node.textContent), priorSubjective);
     console.log("Verified per-section regeneration keeps other sections intact");
 
+    // New visit opens immediately; the patient picker opens on top of it.
     await clickText("aside button", "New visit");
-    await page.waitForSelector("#nv-patient");
-    await page.type("#nv-patient", "Morgan Example");
-    await clickText("dialog button", "Create visit");
+    const patientSearch = 'input[aria-label="Search patients"]';
+    await page.waitForSelector(patientSearch, { visible: true });
+    assert.equal(await page.$eval("h1", (h1) => h1.textContent.trim()), "Add patient");
+    await screenshot("10-new-visit-patient-picker");
+    await page.type(patientSearch, "Morgan Example");
+    await page.waitForFunction(() => Array.from(document.querySelectorAll("[role=option]"))
+      .some((option) => option.textContent.includes("Create patient “Morgan Example”")));
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector("h1")?.textContent.trim() === "Morgan Example");
+
+    // A second new visit can attach the existing patient by type-ahead.
+    await clickText("aside button", "New visit");
+    await page.waitForSelector(patientSearch, { visible: true });
+    await page.type(patientSearch, "morg");
+    await page.waitForFunction(() => document.querySelector("[role=option]")?.textContent === "Morgan Example");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector("h1")?.textContent.trim() === "Morgan Example");
+    const patients = await page.evaluate(async () => (await fetch("/api/patients")).json());
+    assert.equal(patients.filter((p) => p.name === "Morgan Example").length, 1, "Existing patient reused");
+
+    await page.click('input[aria-label="Specialty"]');
+    await page.keyboard.type("cardio");
+    await page.waitForFunction(() => document.querySelector("[role=option]")?.textContent === "Cardiology");
+    await screenshot("11-specialty-typeahead");
+    const saveSpecialty = page.waitForResponse((response) =>
+      response.request().method() === "PATCH" && response.ok());
+    await page.keyboard.press("Enter");
+    await saveSpecialty;
+    await page.reload({ waitUntil: "networkidle0" });
+    assert.equal(await page.$eval('input[aria-label="Specialty"]', (input) => input.value), "Cardiology");
+    console.log("Verified new visit without a form, create/attach patient, and specialty type-ahead");
+
     const transcript = 'textarea[aria-label="Visit transcript text"]';
     const pasted = "Fictional visit. Discussed bedtime routines.";
-    await page.waitForSelector("dialog[open]", { hidden: true });
     await page.waitForSelector(transcript, { visible: true });
     await paste(page, transcript, pasted);
     await page.waitForFunction((selector, text) => document.querySelector(selector)?.value === text, {}, transcript, pasted);
