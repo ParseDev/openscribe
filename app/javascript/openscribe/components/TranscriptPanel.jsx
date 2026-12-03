@@ -231,7 +231,7 @@ export default function TranscriptPanel({
             </button>
           )}
 
-          <button
+          {onToggleCollapse && <button
             type="button"
             onClick={onToggleCollapse}
             title="Collapse transcript"
@@ -239,7 +239,7 @@ export default function TranscriptPanel({
             className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-ink cursor-pointer"
           >
             <IconLayoutSidebarLeftCollapse size={16} stroke={1.8} />
-          </button>
+          </button>}
         </div>
       </div>
 

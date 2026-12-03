@@ -81,6 +81,7 @@ export default function Combobox({
   emptyMessage = "No matches",
   inputClassName = "",
   icon = null,
+  chevron = true,
   onClose,
 }) {
   const listId = useId();
@@ -313,7 +314,7 @@ export default function Combobox({
           onKeyDown={onKeyDown}
           className={`w-full rounded-lg border border-line bg-white py-2 pr-8 ${icon ? "pl-9" : "pl-3"} text-[14px] text-ink placeholder:text-slate-400 focus:border-sky focus:outline-none focus:ring-2 focus:ring-sky-soft/70 disabled:opacity-60 ${inputClassName}`}
         />
-        {!inline && (
+        {!inline && chevron && (
           <IconChevronDown
             size={15}
             stroke={1.9}

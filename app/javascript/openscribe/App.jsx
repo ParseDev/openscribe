@@ -1,17 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   IconAlertCircle,
+  IconAlignLeft,
   IconArrowLeft,
-  IconCalendar,
-  IconChevronDown,
-  IconCpu,
   IconNotes,
+  IconPencil,
   IconPlayerStop,
   IconSettings,
   IconSparkles,
-  IconStethoscope,
-  IconTrash,
-  IconUser,
 } from "@tabler/icons-react";
 import {
   createPatient,
@@ -27,21 +23,16 @@ import {
   streamGenerate,
   updateVisit,
 } from "./api";
-import { formatVisitDate } from "./markdown";
 import Sidebar from "./components/Sidebar";
 import TranscriptPanel from "./components/TranscriptPanel";
 import NotePanel from "./components/NotePanel";
 import SettingsModal from "./components/SettingsModal";
 import PatientPicker from "./components/PatientPicker";
-import Combobox from "./components/Combobox";
-import SPECIALTIES from "./specialties";
+import VisitRail from "./components/VisitRail";
 import AccountMenu from "./components/AccountMenu";
 import HostedNotice from "./components/HostedNotice";
 
 const USER_EMAIL = currentUserEmail();
-// Header metadata fields: read as text until hovered or focused.
-const compactField =
-  "py-1! pl-8! text-[12.5px]! border-transparent! bg-transparent! text-slate-600! hover:border-line! hover:bg-white! focus:border-sky! focus:bg-white! focus:text-ink!";
 const HOSTED = isHosted();
 
 function getInitialVisitId() {
@@ -77,7 +68,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [creatingVisit, setCreatingVisit] = useState(false);
   const [justCreatedId, setJustCreatedId] = useState(null);
-  const [transcriptCollapsed, setTranscriptCollapsed] = useState(false);
+  // null = automatic: Note when the visit has one, otherwise Transcript.
+  const [tab, setTab] = useState(null);
   const [templateOverride, setTemplateOverride] = useState(null);
 
   const [isStreaming, setIsStreaming] = useState(false);
@@ -200,6 +192,7 @@ export default function App() {
     selectedRef.current = id;
     setErrorBanner("");
     setTemplateOverride(null);
+    setTab(null);
     setVisit(null);
     setVisitLoading(Boolean(id));
     setSelectedId(id);
@@ -246,6 +239,9 @@ export default function App() {
       if (selectedRef.current === id) setErrorBanner(err.message || "Could not update visit.");
     }
   };
+
+  const attachPatient = (patientId) => handleVisitFields({ patient_id: patientId });
+  const detachPatient = () => handleVisitFields({ patient_id: null });
 
   const handleCreatePatient = async (name) => {
     try {
@@ -335,6 +331,7 @@ export default function App() {
     abortRef.current = controller;
 
     setErrorBanner("");
+    setTab("note");
     setIsStreaming(true);
     setActiveSectionKey(sectionKey);
 
@@ -413,6 +410,7 @@ export default function App() {
   };
 
   const displayedNote = isStreaming ? streamingNote : visit?.note;
+  const activeTab = tab || (visit?.note?.sections?.length || isStreaming ? "note" : "transcript");
   const templatesMap = catalog?.templates || {
     soap: { label: "SOAP note" },
     full: { label: "Full note" },
@@ -546,249 +544,145 @@ export default function App() {
           </main>
         ) : visit ? (
           /* Selected visit workspace */
-          <main className="os-scroll flex min-h-0 flex-1 flex-col overflow-y-auto xl:overflow-hidden">
-
-            <div className="shrink-0 border-b border-line bg-paper px-4 py-4 md:px-6">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0 max-w-full">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <PatientPicker
-                      key={visit.id}
-                      visit={visit}
-                      autoOpen={justCreatedId === visit.id && !visit.patient_id}
-                      disabled={isStreaming}
-                      onAttach={(patientId) => handleVisitFields({ patient_id: patientId })}
-                      onCreate={handleCreatePatient}
-                      onDetach={() => handleVisitFields({ patient_id: null })}
-                    />
-
-                    <div className="relative inline-flex items-center">
-                      <select
-                        aria-label="Visit status"
-                        value={visit.status}
-                        onChange={(e) => handleStatusChange(e.target.value)}
-                        disabled={isStreaming}
-                        className={`appearance-none rounded-full border py-1 pr-7 pl-3 text-[11.5px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-sky cursor-pointer ${
-                          visit.status === "done"
-                            ? "border-[#c4e4d3] bg-[#edf7f2] text-success"
-                            : visit.status === "in_review"
-                            ? "border-[#f4d7b6] bg-[#fef5ea] text-[#9a5514]"
-                            : "border-line bg-muted text-slate-600"
-                        }`}
-                      >
-                        <option value="draft">Draft</option>
-                        <option value="in_review">In review</option>
-                        <option value="done">Done</option>
-                      </select>
-                      <IconChevronDown
-                        size={13}
-                        stroke={2}
-                        className="pointer-events-none absolute right-2 text-current opacity-70"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12.5px] text-slate-500">
-                    <div className="w-[190px]">
-                      <Combobox
-                        key={`clinician-${visit.id}`}
-                        ariaLabel="Clinician"
-                        placeholder="Add clinician"
-                        value={visit.provider_name || ""}
-                        options={clinicianOptions}
-                        allowCustom
-                        disabled={isStreaming}
-                        emptyMessage="Type a clinician name"
-                        icon={<IconUser size={14} stroke={1.8} />}
-                        inputClassName={compactField}
-                        onChange={(next) => {
-                          if ((next || null) !== (visit.provider_name || null)) {
-                            handleVisitFields({ provider_name: next || null });
-                          }
-                        }}
-                      />
-                    </div>
-                    <div className="w-[230px]">
-                      <Combobox
-                        key={`specialty-${visit.id}`}
-                        ariaLabel="Specialty"
-                        placeholder="Add specialty"
-                        value={visit.specialty || ""}
-                        options={SPECIALTIES}
-                        allowCustom
-                        disabled={isStreaming}
-                        icon={<IconStethoscope size={14} stroke={1.8} />}
-                        inputClassName={compactField}
-                        onChange={(next) => {
-                          if ((next || null) !== (visit.specialty || null)) {
-                            handleVisitFields({ specialty: next || null });
-                          }
-                        }}
-                      />
-                    </div>
-                    {visit.occurred_at && (
-                      <span className="inline-flex items-center gap-1.5">
-                        <IconCalendar size={14} stroke={1.8} className="text-slate-400" />
-                        {formatVisitDate(visit.occurred_at)}
-                      </span>
-                    )}
-                    {visit.model_used && (
-                      <span
-                        data-testid="model-badge"
-                        className="inline-flex items-center gap-1 rounded-md border border-line bg-muted/80 px-2 py-0.5 font-mono text-[11px] text-slate-600"
-                      >
-                        <IconCpu size={12} stroke={1.8} className="text-primary" />
-                        {visit.model_used}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative inline-flex items-center">
-                    <select
-                      aria-label="Note template"
-                      value={templateKey}
-                      onChange={(e) => setTemplateOverride(e.target.value)}
-                      disabled={isStreaming}
-                      className="appearance-none rounded-lg border border-line bg-white py-2 pr-8 pl-3 text-[13px] font-medium text-ink focus:border-sky focus:outline-none focus:ring-2 focus:ring-sky-soft/70 cursor-pointer"
-                    >
-                      {Object.entries(templatesMap).map(([key, meta]) => (
-                        <option key={key} value={key}>
-                          {meta.label}
-                        </option>
-                      ))}
-                    </select>
-                    <IconChevronDown
-                      size={14}
-                      stroke={1.9}
-                      className="pointer-events-none absolute right-2.5 text-slate-400"
-                    />
-                  </div>
-
-                  {isStreaming ? (
-                    <button
-                      type="button"
-                      onClick={handleStopStream}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-[13.5px] font-semibold text-red-700 transition hover:bg-red-100 cursor-pointer"
-                    >
-                      <IconPlayerStop size={15} stroke={2.1} />
-                      <span>Stop</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => runGeneration()}
-                      data-testid="generate-note-btn"
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-[13.5px] font-semibold text-white transition hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-sky focus:ring-offset-1 cursor-pointer"
-                    >
-                      <IconSparkles size={15} stroke={2} />
-                      <span>Generate note</span>
-                    </button>
-                  )}
-
-                  {confirmDelete ? (
-                    <div className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1">
-                      <button
-                        type="button"
-                        onClick={handleDeleteVisit}
-                        className="rounded px-1.5 py-0.5 text-[12px] font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
-                      >
-                        Delete
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDelete(false)}
-                        className="rounded px-1.5 py-0.5 text-[12px] text-slate-600 hover:bg-white cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDelete(true)}
-                      disabled={isStreaming}
-                      title="Delete visit"
-                      aria-label="Delete visit"
-                      className="rounded-lg border border-line bg-white p-2 text-slate-400 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-40 cursor-pointer"
-                    >
-                      <IconTrash size={15} stroke={1.8} />
-                    </button>
-                  )}
-                </div>
+          <main className="flex min-h-0 flex-1 flex-col">
+            <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line bg-muted/60 px-3 py-2 md:px-5">
+              <PatientPicker
+                key={visit.id}
+                visit={visit}
+                autoOpen={justCreatedId === visit.id && !visit.patient_id}
+                disabled={isStreaming}
+                onAttach={attachPatient}
+                onCreate={handleCreatePatient}
+                onDetach={detachPatient}
+              />
+              <div role="tablist" aria-label="Visit views" className="flex items-center gap-1">
+                {[
+                  ["transcript", "Transcript", IconAlignLeft],
+                  ["note", "Note", IconPencil],
+                ].map(([key, label, Icon]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === key}
+                    onClick={() => setTab(key)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[14px] font-medium transition cursor-pointer ${
+                      activeTab === key ? "bg-white text-ink shadow-sm" : "text-slate-500 hover:bg-white/70 hover:text-ink"
+                    }`}
+                  >
+                    <Icon size={16} stroke={1.8} />
+                    {label}
+                  </button>
+                ))}
               </div>
 
-              {errorBanner && (
-                <div
-                  role="alert"
-                  className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700"
-                >
-                  <div className="flex items-start gap-2">
-                    <IconAlertCircle size={16} stroke={2} className="mt-0.5 shrink-0" />
-                    <span>{errorBanner}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {errorBannerLink && (
-                      <a
-                        href={errorBannerLink.href}
-                        className="rounded-md border border-red-200 bg-white px-2.5 py-1 text-[12px] font-semibold text-red-700 hover:bg-red-100"
-                      >
-                        {errorBannerLink.label}
-                      </a>
-                    )}
-                    {!errorBannerLink && /key|provider|model|settings|base url/i.test(errorBanner) && (
-                      <button
-                        type="button"
-                        onClick={() => setSettingsOpen(true)}
-                        className="rounded-md border border-red-200 bg-white px-2.5 py-1 text-[12px] font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
-                      >
-                        Open Settings
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setErrorBanner("")}
-                      className="text-[12px] font-medium text-red-500 hover:text-red-800 cursor-pointer"
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                </div>
-              )}
+              <div className="ml-auto flex items-center gap-2">
+                {isStreaming ? (
+                  <button
+                    type="button"
+                    onClick={handleStopStream}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-1.5 text-[13.5px] font-semibold text-red-700 transition hover:bg-red-100 cursor-pointer"
+                  >
+                    <IconPlayerStop size={15} stroke={2.1} />
+                    <span>Stop</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => runGeneration()}
+                    data-testid="generate-note-btn"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-[13.5px] font-semibold text-white transition hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-sky focus:ring-offset-1 cursor-pointer"
+                  >
+                    <IconSparkles size={15} stroke={2} />
+                    <span>Generate note</span>
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-col items-stretch gap-5 p-4 md:p-6 xl:min-h-0 xl:flex-1 xl:flex-row xl:overflow-hidden">
+            {errorBanner && (
               <div
-                className={`flex min-h-0 flex-col ${
-                  transcriptCollapsed ? "shrink-0 xl:w-auto" : "xl:w-[38%] xl:min-w-[280px] xl:max-w-[440px]"
-                }`}
+                role="alert"
+                className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700 md:mx-5"
               >
-                <TranscriptPanel
-                  key={visit.id}
-                  visit={visit}
-                  collapsed={transcriptCollapsed}
-                  onToggleCollapse={() => setTranscriptCollapsed((c) => !c)}
-                  onSaveTranscript={handleSaveTranscript}
-                  onTranscribed={(transcript) => setVisit((current) =>
-                    current?.id === visit.id ? { ...current, transcript } : current)}
-                  disabled={isStreaming}
-                />
+                <div className="flex items-start gap-2">
+                  <IconAlertCircle size={16} stroke={2} className="mt-0.5 shrink-0" />
+                  <span>{errorBanner}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {errorBannerLink && (
+                    <a
+                      href={errorBannerLink.href}
+                      className="rounded-md border border-red-200 bg-white px-2.5 py-1 text-[12px] font-semibold text-red-700 hover:bg-red-100"
+                    >
+                      {errorBannerLink.label}
+                    </a>
+                  )}
+                  {!errorBannerLink && /key|provider|model|settings|base url/i.test(errorBanner) && (
+                    <button
+                      type="button"
+                      onClick={() => setSettingsOpen(true)}
+                      className="rounded-md border border-red-200 bg-white px-2.5 py-1 text-[12px] font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                    >
+                      Open Settings
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setErrorBanner("")}
+                    className="text-[12px] font-medium text-red-500 hover:text-red-800 cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="os-scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-5 lg:flex-row lg:overflow-hidden">
+              <div className="flex min-h-[420px] min-w-0 shrink-0 flex-col lg:min-h-0 lg:flex-1 lg:shrink lg:overflow-y-auto">
+                {activeTab === "transcript" ? (
+                  <TranscriptPanel
+                    key={visit.id}
+                    visit={visit}
+                    onSaveTranscript={handleSaveTranscript}
+                    onTranscribed={(transcript) => setVisit((current) =>
+                      current?.id === visit.id ? { ...current, transcript } : current)}
+                    disabled={isStreaming}
+                  />
+                ) : (
+                  <NotePanel
+                    key={visit.id}
+                    visit={visit}
+                    note={displayedNote}
+                    catalog={catalog}
+                    isStreaming={isStreaming}
+                    activeSectionKey={activeSectionKey}
+                    onSaveSection={handleSaveSection}
+                    onGenerateFull={() => runGeneration()}
+                    onRegenerateSection={(sectionKey) => runGeneration({ sectionKey })}
+                    onOpenTranscript={() => setTab("transcript")}
+                  />
+                )}
               </div>
 
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <NotePanel
-                  key={visit.id}
+              <aside aria-label="Visit details" className="shrink-0 lg:w-[270px] lg:overflow-y-auto">
+                <VisitRail
                   visit={visit}
-                  note={displayedNote}
-                  catalog={catalog}
-                  isStreaming={isStreaming}
-                  activeSectionKey={activeSectionKey}
-                  onSaveSection={handleSaveSection}
-                  onGenerateFull={() => runGeneration()}
-                  onRegenerateSection={(sectionKey) => runGeneration({ sectionKey })}
+                  disabled={isStreaming}
+                  clinicianOptions={clinicianOptions}
+                  templatesMap={templatesMap}
+                  templateKey={templateKey}
+                  onTemplateChange={setTemplateOverride}
+                  onFields={handleVisitFields}
+                  onAttachPatient={attachPatient}
+                  onCreatePatient={handleCreatePatient}
+                  onDetachPatient={detachPatient}
+                  confirmDelete={confirmDelete}
+                  onAskDelete={() => setConfirmDelete(true)}
+                  onCancelDelete={() => setConfirmDelete(false)}
+                  onDelete={handleDeleteVisit}
                 />
-              </div>
+              </aside>
             </div>
           </main>
         ) : null}

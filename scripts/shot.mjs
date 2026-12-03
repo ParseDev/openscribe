@@ -235,7 +235,7 @@ async function main() {
 
     const firstVisit = "button[data-visit-id]";
     await page.click(firstVisit);
-    await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Jordan Avery");
+    await page.waitForFunction(() => document.querySelector('[data-testid="patient-picker"]')?.textContent.trim() === "Jordan Avery");
     await page.waitForSelector('article[data-section-key="subjective"] .os-markdown');
     await screenshot("04-app-visit-note");
 
@@ -279,7 +279,6 @@ async function main() {
     await screenshot("07-app-visit-list-mobile");
     await page.click(firstVisit);
     await page.waitForSelector(plan);
-    await page.click('button[aria-label="Collapse transcript"]');
     await expectNoOverflow(page);
     await screenshot("08-app-visit-note-mobile");
     await page.click('button[aria-label="Open settings"]');
@@ -355,21 +354,21 @@ async function main() {
     await clickText("aside button", "New visit");
     const patientSearch = 'input[aria-label="Search patients"]';
     await page.waitForSelector(patientSearch, { visible: true });
-    assert.equal(await page.$eval("h1", (h1) => h1.textContent.trim()), "Add patient");
+    assert.equal(await page.$eval('[data-testid="patient-picker"]', (chip) => chip.textContent.trim()), "Add patient");
     await screenshot("10-new-visit-patient-picker");
     await page.type(patientSearch, "Morgan Example");
     await page.waitForFunction(() => Array.from(document.querySelectorAll("[role=option]"))
-      .some((option) => option.textContent.includes("Create patient “Morgan Example”")));
+      .some((option) => option.textContent.includes("Create new patient “Morgan Example”")));
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.querySelector("h1")?.textContent.trim() === "Morgan Example");
+    await page.waitForFunction(() => document.querySelector('[data-testid="patient-picker"]')?.textContent.trim() === "Morgan Example");
 
     // A second new visit can attach the existing patient by type-ahead.
     await clickText("aside button", "New visit");
     await page.waitForSelector(patientSearch, { visible: true });
     await page.type(patientSearch, "morg");
-    await page.waitForFunction(() => document.querySelector("[role=option]")?.textContent === "Morgan Example");
+    await page.waitForFunction(() => document.querySelector("[role=option]")?.textContent.trim() === "Morgan Example");
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.querySelector("h1")?.textContent.trim() === "Morgan Example");
+    await page.waitForFunction(() => document.querySelector('[data-testid="patient-picker"]')?.textContent.trim() === "Morgan Example");
     const patients = await page.evaluate(async () => (await fetch("/api/patients")).json());
     assert.equal(patients.filter((p) => p.name === "Morgan Example").length, 1, "Existing patient reused");
 
