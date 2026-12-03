@@ -3,8 +3,7 @@ module Deployment
   module_function
 
   # HOSTED=true marks a public, multi-tenant instance (for example
-  # openscribe.scribemd.ai): local-network providers are disabled and the
-  # workspace shows a "hosted preview" notice.
+  # openscribe.scribemd.ai): local-network providers are disabled.
   def hosted?
     ENV["HOSTED"].to_s.strip.downcase == "true"
   end
