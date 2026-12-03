@@ -393,6 +393,20 @@ async function main() {
     assert.equal(await page.$eval('[data-testid="patient-picker"]', (chip) => chip.textContent.trim()), "Add patient");
     await screenshot("11-new-visit-recording");
 
+    // The details-rail picker opens fully inside the narrow, scrolling rail.
+    const rail = 'aside[aria-label="Visit details"]';
+    await page.click(`${rail} button[aria-label="Add patient"]`);
+    await page.waitForSelector(`${rail} [role="dialog"][aria-label="Choose patient"]`, { visible: true });
+    const fit = await page.$eval(rail, (aside) => {
+      const box = aside.getBoundingClientRect();
+      const pop = aside.querySelector('[role="dialog"]').getBoundingClientRect();
+      return { left: pop.left >= box.left, right: pop.right <= box.right };
+    });
+    assert.deepEqual(fit, { left: true, right: true }, "Rail patient popover fits inside the rail");
+    await screenshot("11b-rail-patient-picker");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction((selector) => !document.querySelector(`${selector} [role="dialog"]`), {}, rail);
+
     // The patient can be attached while recording.
     const patientSearch = 'input[aria-label="Search patients"]';
     await page.click('[data-testid="patient-picker"]');
