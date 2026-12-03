@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorLink, transcribeAudio } from "./api";
+import LiveTranscriber from "./streaming/live";
 
+// Live streaming (Soniox, Deepgram real-time models) sends audio to the
+// provider as it is spoken; see streaming/live.js. Everything else records in
+// batch mode:
+//
 // Audio is cut into short, self-contained files so the transcript fills in
 // while the visit is still going. Each file is uploaded in order; the server
 // appends its text to the visit transcript.
@@ -10,6 +15,8 @@ export const SEGMENT_MS = 20000;
 // invent text for silence, so those segments are not uploaded.
 const SILENCE_RMS = 0.004;
 const MAX_ATTEMPTS = 3;
+const START_TIMEOUT_MS = 10000;
+const FALLBACK_NOTICE = "Live transcription isn't available right now, so text will appear every 20 seconds or so.";
 
 function pickMimeType() {
   if (typeof MediaRecorder === "undefined") return "";
@@ -34,8 +41,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * start(visitIdOrPromise) asks for the microphone right away (inside the
  * click) and starts capturing once the visit id is known.
  * finish() stops capturing and resolves once every segment is transcribed.
+ *
+ * When the account's speech-to-text model streams, the recording is live:
+ * `live` holds { final, interim } text not saved yet (interim words are
+ * shown greyed and never saved). If streaming can't start or keeps failing,
+ * the recording carries on in batch mode with one quiet `notice`.
  */
-export default function useRecorder({ onTranscript } = {}) {
+export default function useRecorder({ onTranscript, streaming: canStream = false } = {}) {
   const [status, setStatus] = useState("idle");
   const [visitId, setVisitId] = useState(null);
   const [elapsed, setElapsed] = useState(0);
@@ -44,9 +56,14 @@ export default function useRecorder({ onTranscript } = {}) {
   const [level, setLevel] = useState(0);
   const [error, setErrorText] = useState("");
   const [errorHref, setErrorHref] = useState(null);
+  const [streaming, setStreaming] = useState(false);
+  const [live, setLive] = useState({ final: "", interim: "" });
+  const [notice, setNotice] = useState("");
 
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
+  const canStreamRef = useRef(canStream);
+  canStreamRef.current = canStream;
 
   const r = useRef({
     mode: "idle", // idle | recording | paused | stopping
@@ -60,6 +77,8 @@ export default function useRecorder({ onTranscript } = {}) {
     failed: [],
     peak: 0,
     audioContext: null,
+    source: null,
+    live: null,
     meterFrame: null,
     wakeLock: null,
     stopped: null,
@@ -109,6 +128,7 @@ export default function useRecorder({ onTranscript } = {}) {
     r.meterFrame = null;
     r.audioContext?.close().catch(() => {});
     r.audioContext = null;
+    r.source = null;
     setLevel(0);
   }, [r]);
 
@@ -121,8 +141,10 @@ export default function useRecorder({ onTranscript } = {}) {
     const ctx = new Context();
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
-    ctx.createMediaStreamSource(stream).connect(analyser);
+    const source = ctx.createMediaStreamSource(stream);
+    source.connect(analyser);
     r.audioContext = ctx;
+    r.source = source;
     const samples = new Float32Array(analyser.fftSize);
     let lastPaint = 0;
     const frame = (now) => {
@@ -195,6 +217,53 @@ export default function useRecorder({ onTranscript } = {}) {
     r.wakeLock = null;
   }, [r, stopMeter]);
 
+  // Streaming failed for good in the middle of a recording: transcribe the
+  // audio buffered since the drop and record the rest in batch mode.
+  const fallBack = useCallback((audio) => {
+    r.live = null;
+    setStreaming(false);
+    setLive({ final: "", interim: "" });
+    setNotice(FALLBACK_NOTICE);
+    if (audio && r.visitId) enqueue(audio, r.visitId);
+    if (r.mode === "recording" && r.stream) startSegment();
+  }, [r, enqueue, startSegment]);
+
+  // Resolves true when the recording streams live, false for batch mode.
+  const startLive = useCallback(async (id) => {
+    if (!canStreamRef.current || !r.audioContext || !r.source) return false;
+    const transcriber = new LiveTranscriber({
+      visitId: id,
+      context: r.audioContext,
+      source: r.source,
+      onText: (text) => setLive(text),
+      onTranscript: (visit, transcript) => onTranscriptRef.current?.(visit, transcript),
+      onError: (message, count) => {
+        setError(message);
+        setFailed(r.failed.length + count);
+      },
+      onFallback: (audio) => {
+        if (r.live === transcriber) fallBack(audio);
+      },
+    });
+    r.live = transcriber;
+    try {
+      await Promise.race([
+        transcriber.start(),
+        sleep(START_TIMEOUT_MS).then(() => { throw new Error("Live transcription took too long to start."); }),
+      ]);
+      setStreaming(true);
+      return true;
+    } catch (err) {
+      // Audio captured while connecting goes to the batch transcriber.
+      const audio = transcriber.state === "done" ? null : transcriber.takeBufferedWav();
+      transcriber.dispose();
+      r.live = null;
+      if (audio) enqueue(audio, id);
+      if (!err?.quiet) setNotice(FALLBACK_NOTICE);
+      return false;
+    }
+  }, [r, enqueue, fallBack, setError]);
+
   const start = useCallback(async (visit) => {
     if (r.mode !== "idle") return { ok: false, error: "" };
     setError("");
@@ -222,9 +291,18 @@ export default function useRecorder({ onTranscript } = {}) {
       }
       r.visitId = id;
       setVisitId(id);
+      setNotice("");
+      setLive({ final: "", interim: "" });
       startMeter(stream);
+      const streamingOk = await startLive(id);
+      if (r.mode !== "starting") {
+        r.live?.dispose();
+        r.live = null;
+        releaseDevices();
+        return { ok: false, error: "" };
+      }
       r.mode = "recording";
-      startSegment();
+      if (!streamingOk) startSegment();
       startTicking();
       setStatus("recording");
       navigator.wakeLock?.request("screen").then((lock) => { r.wakeLock = lock; }).catch(() => {});
@@ -242,20 +320,22 @@ export default function useRecorder({ onTranscript } = {}) {
           : err?.message || "Could not start recording.",
       };
     }
-  }, [r, releaseDevices, setError, startMeter, startSegment, startTicking]);
+  }, [r, releaseDevices, setError, startLive, startMeter, startSegment, startTicking]);
 
   const pause = useCallback(async () => {
     if (r.mode !== "recording") return;
     r.mode = "paused";
     clearInterval(r.tick);
     setStatus("paused");
-    await stopSegment();
+    if (r.live) r.live.pause();
+    else await stopSegment();
   }, [r, stopSegment]);
 
   const resume = useCallback(() => {
     if (r.mode !== "paused" || !r.stream) return;
     r.mode = "recording";
-    startSegment();
+    if (r.live) r.live.resume();
+    else startSegment();
     startTicking();
     setStatus("recording");
   }, [r, startSegment, startTicking]);
@@ -271,23 +351,38 @@ export default function useRecorder({ onTranscript } = {}) {
     }
     r.mode = "stopping";
     setStatus("finishing");
+    if (r.live) {
+      // Waits for the provider's last final words and saves them.
+      const transcriber = r.live;
+      const { audio } = await transcriber.finish();
+      if (audio) enqueue(audio, id);
+      r.liveFailed = transcriber.failedChunks.length ? transcriber : null;
+      r.live = null;
+    }
     await stopSegment();
     releaseDevices();
     await r.queue;
+    setStreaming(false);
+    setLive({ final: "", interim: "" });
     r.mode = "idle";
     r.visitId = null;
     setVisitId(null);
     setStatus("idle");
-    return { visitId: id, failed: r.failed.filter((f) => f.id === id).length };
-  }, [r, releaseDevices, stopSegment]);
+    const liveFailed = r.liveFailed?.failedChunks.length || 0;
+    return { visitId: id, failed: r.failed.filter((f) => f.id === id).length + liveFailed };
+  }, [r, enqueue, releaseDevices, stopSegment]);
 
   // Re-sends segments whose upload failed.
   const retry = useCallback(async () => {
     const items = r.failed.splice(0);
     setFailed(0);
     setError("");
+    const transcriber = r.live || r.liveFailed;
+    const liveLeft = transcriber ? await transcriber.retry() : 0;
+    if (!liveLeft && r.liveFailed) r.liveFailed = null;
     await Promise.all(items.map(({ blob, id }) => enqueue(blob, id)));
-    return r.failed.length === 0;
+    setFailed(r.failed.length + liveLeft);
+    return r.failed.length === 0 && liveLeft === 0;
   }, [r, enqueue, setError]);
 
   // Warn before leaving while audio is still being captured or uploaded.
@@ -304,6 +399,8 @@ export default function useRecorder({ onTranscript } = {}) {
 
   useEffect(() => () => {
     r.mode = "idle";
+    r.live?.dispose();
+    r.live = null;
     if (r.recorder) r.recorder.onstop = null;
     clearTimeout(r.segmentTimer);
     releaseDevices();
@@ -320,6 +417,9 @@ export default function useRecorder({ onTranscript } = {}) {
     error,
     errorLink: errorHref,
     clearError: () => setError(""),
+    streaming,
+    live,
+    notice,
     start,
     pause,
     resume,

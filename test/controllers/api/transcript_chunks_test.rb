@@ -11,9 +11,9 @@ class ApiTranscriptChunksTest < ActionDispatch::IntegrationTest
 
   def json = JSON.parse(response.body)
 
-  def chunk(seq, text, visit: @visit, session: @session)
-    post "/api/visits/#{visit.id}/transcript_chunks", params: { session_id: session.id, seq: seq, text: text },
-                                                       as: :json
+  def chunk(seq, text, visit: @visit, session: @session, **extra)
+    post "/api/visits/#{visit.id}/transcript_chunks",
+         params: { session_id: session.id, seq: seq, text: text, **extra }, as: :json
   end
 
   test "final text is appended in order" do
@@ -31,6 +31,13 @@ class ApiTranscriptChunksTest < ActionDispatch::IntegrationTest
     @visit.update!(transcript: "Earlier recording.")
     chunk(1, "Speaker 1: Back again.")
     assert_equal "Earlier recording.\n\nSpeaker 1: Back again.", @visit.reload.transcript
+    assert_equal @visit.transcript, json["transcript"]
+  end
+
+  test "a reconnect continues the same paragraph" do
+    @visit.update!(transcript: "Speaker 1: Any allergies")
+    chunk(1, " to medication?", continues: true)
+    assert_equal "Speaker 1: Any allergies to medication?", @visit.reload.transcript
   end
 
   test "a repeated seq is acknowledged once and a gap asks for the missing chunk" do

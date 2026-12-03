@@ -118,6 +118,21 @@ class ApiSettingsTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
   end
 
+  test "stt_streaming is true only for a streaming model with a key" do
+    get "/api/settings"
+    assert_equal false, json["stt_streaming"]
+
+    put "/api/settings", params: { settings: { stt_provider: "soniox", stt_model: "stt-rt-v6" } }
+    assert_equal false, json["stt_streaming"], "no key yet"
+
+    put "/api/settings", params: { settings: { stt_api_key: "snx-test-key" } }
+    assert_equal true, json["stt_streaming"]
+    refute_includes response.body, "snx-test-key"
+
+    put "/api/settings", params: { settings: { stt_provider: "openai", stt_model: "whisper-1" } }
+    assert_equal false, json["stt_streaming"]
+  end
+
   test "OpenAI speech to text reuses the OpenAI chat key when its own key is blank" do
     put "/api/settings", params: { settings: { provider: "openai", api_key: "sk-chat", stt_provider: "openai" } }
     assert_response :success

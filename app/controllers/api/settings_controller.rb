@@ -48,7 +48,17 @@ module Api
     end
 
     def view(user)
-      Setting.safe_view(user).merge("templates" => NoteTemplates.catalog(user))
+      Setting.safe_view(user).merge("templates" => NoteTemplates.catalog(user), "stt_streaming" => streaming?(user))
+    end
+
+    # Whether recordings stream live (the browser asks for a stream session
+    # only then; batch accounts never see a refused request).
+    def streaming?(user)
+      config = resolver.stt_config(user)
+      Transcription.build(provider: config.provider, model: config.model, api_key: config.api_key,
+                          base_url: config.base_url, trusted_base_url: config.trusted_base_url).streaming?
+    rescue ProviderError
+      false
     end
 
     # The default template is a built-in or one of this account's own.

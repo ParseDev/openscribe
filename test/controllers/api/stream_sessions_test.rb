@@ -34,7 +34,7 @@ class ApiStreamSessionsTest < ActionDispatch::IntegrationTest
     assert_requested stub
     assert_equal "soniox", json["provider"]
     assert_equal "stt-rt-v6", json["model"]
-    assert_equal [ "soniox-api-key", "snx_temp_live42" ], json["protocols"]
+    assert_equal "snx_temp_live42", json.dig("config", "api_key")
     assert_equal "wss://stt-rt.soniox.com/transcribe-websocket", json["ws_url"]
     assert_equal 16_000, json["sample_rate"]
     assert_includes response.headers["Cache-Control"], "no-store"

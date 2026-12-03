@@ -90,11 +90,12 @@ export default function App() {
   const visitRef = useRef(visit);
   visitRef.current = visit;
 
-  // Each transcribed segment returns the visit's full transcript.
+  // Each transcribed segment (or live chunk) returns the visit's full transcript.
   const recorder = useRecorder({
     onTranscript: (id, transcript) => {
       setVisit((current) => (current?.id === id ? { ...current, transcript } : current));
     },
+    streaming: Boolean(settings?.stt_streaming),
   });
   const templateKey = templateOverride || visit?.note?.template || settings?.template || "soap";
 

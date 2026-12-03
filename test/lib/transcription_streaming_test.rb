@@ -40,12 +40,13 @@ class TranscriptionStreamingTest < ActiveSupport::TestCase
         body["usage_type"] == "transcribe_websocket" && body["expires_in_seconds"] == 60 &&
           body["max_session_duration_seconds"] == 14_400 && body["client_reference_id"] == "user-7"
       }
-      .to_return(status: 201, body: JSON.generate(api_key: "snx_temp_abc123", expires_at: "2026-12-03T10:01:00Z"))
+      .to_return(status: 201, body: JSON.generate(api_key: "temp:snx_abc123", expires_at: "2026-12-03T10:01:00Z"))
 
     session = soniox.streaming_session(language: "fr-CA")
     assert_requested stub
     assert_equal "wss://stt-rt.soniox.com/transcribe-websocket", session[:ws_url]
-    assert_equal [ "soniox-api-key", "snx_temp_abc123" ], session[:protocols]
+    assert_equal [], session[:protocols]
+    assert_equal "temp:snx_abc123", session[:config][:api_key]
     assert_equal "stt-rt-v6", session[:config][:model]
     assert_equal "pcm_s16le", session[:config][:audio_format]
     assert_equal 16_000, session[:config][:sample_rate]

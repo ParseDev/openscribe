@@ -2,12 +2,14 @@ module Api
   # Final text from a live stream, appended to the visit transcript every few
   # seconds. Interim (not yet final) words stay in the browser.
   #
-  # POST /api/visits/:visit_id/transcript_chunks { session_id, seq, text }
+  # POST /api/visits/:visit_id/transcript_chunks { session_id, seq, text, continues? }
   #
   # seq starts at 1 for each stream session and grows by one per chunk. A
   # repeated seq (a retry whose answer was lost) is acknowledged without
   # appending again; a gap answers 409 with the seq the server expects, so the
-  # browser resends in order.
+  # browser resends in order. The first chunk of a session starts a new
+  # paragraph unless continues is set (a reconnect in the middle of a
+  # recording). The answer carries the saved transcript.
   class TranscriptChunksController < ApplicationController
     MAX_TEXT = 20_000
     # A chunk every ~3 seconds is 1,200 an hour; leave room for retries.
@@ -29,7 +31,8 @@ module Api
       text = clean(params[:text])
       return render json: { error: "Chunk too large." }, status: 413 if text.length > MAX_TEXT
 
-      status, body = append(visit, session, seq, text)
+      continues = ActiveModel::Type::Boolean.new.cast(params[:continues])
+      status, body = append(visit, session, seq, text, continues: continues)
       render json: body, status: status
     end
 
@@ -41,21 +44,21 @@ module Api
            .gsub(/[^\P{Cc}\n\t]/, "").gsub(/\r\n?/, "\n")
     end
 
-    def append(visit, session, seq, text)
+    def append(visit, session, seq, text, continues:)
       visit.with_lock do
         session.lock!
         expected = session.last_seq + 1
-        next [ :ok, { seq: seq, duplicate: true, length: visit.transcript.to_s.length } ] if seq < expected
+        next [ :ok, { seq: seq, duplicate: true, transcript: visit.transcript.to_s } ] if seq < expected
         next [ :conflict, { error: "Out of order chunk.", expected_seq: expected } ] if seq > expected
 
         if text.strip.present?
-          visit.transcript = joined(visit.transcript.to_s, text, first: session.last_seq.zero?)
+          visit.transcript = joined(visit.transcript.to_s, text, first: session.last_seq.zero? && !continues)
           unless visit.save
             next [ :unprocessable_entity, { error: visit.errors.full_messages.to_sentence } ]
           end
         end
         session.update!(last_seq: seq, last_activity_at: Time.current)
-        [ :ok, { seq: seq, length: visit.transcript.to_s.length } ]
+        [ :ok, { seq: seq, transcript: visit.transcript.to_s } ]
       end
     end
 

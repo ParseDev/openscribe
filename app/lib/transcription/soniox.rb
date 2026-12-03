@@ -27,19 +27,20 @@ module Transcription
         client_reference_id: ("user-#{user_id}" if user_id)
       }.compact)
       temporary_key = minted&.dig("api_key")
-      unless temporary_key.is_a?(String) && temporary_key.match?(/\A[\w.-]{8,512}\z/)
+      unless temporary_key.is_a?(String) && temporary_key.match?(/\A[\w.:-]{8,512}\z/)
         raise Error, "The provider did not return a streaming key."
       end
 
+      # Soniox reads the key from the first message, not the URL or headers.
       config = {
-        model: model, audio_format: "pcm_s16le", sample_rate: Streaming::SAMPLE_RATE, num_channels: 1,
+        api_key: temporary_key, model: model, audio_format: "pcm_s16le", sample_rate: Streaming::SAMPLE_RATE, num_channels: 1,
         enable_speaker_diarization: true, enable_endpoint_detection: true
       }
       config[:language_hints] = [ language.split("-").first ] if language
       {
         provider: provider, model: model,
         ws_url: Streaming.ws_base(WEBSOCKET, "/soniox/transcribe-websocket"),
-        protocols: [ "soniox-api-key", temporary_key ], config: config,
+        protocols: [], config: config,
         expires_at: expiry_from(minted["expires_at"], Streaming::TOKEN_TTL).iso8601,
         sample_rate: Streaming::SAMPLE_RATE, keepalive_ms: Streaming::KEEPALIVE_MS
       }

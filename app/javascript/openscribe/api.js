@@ -174,6 +174,57 @@ export function transcribeAudio(blob, { visitId, filename = "recording.webm" } =
   });
 }
 
+// Live streaming: the server mints a short-lived provider token for this
+// visit; the browser opens the provider WebSocket with it. 422 with
+// streaming: false means the account's speech-to-text setup is batch only.
+export function createStreamSession(visitId, language) {
+  const body = { visit_id: visitId };
+  if (language) body.language = language;
+  return request("/api/transcriptions/stream_session", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function finishStreamSession(sessionId, seconds) {
+  return request(`/api/transcriptions/stream_session/${sessionId}/finish`, {
+    method: "POST",
+    body: JSON.stringify({ seconds }),
+    keepalive: true,
+  });
+}
+
+export function postTranscriptChunk(visitId, { sessionId, seq, text, continues = false }) {
+  return request(`/api/visits/${visitId}/transcript_chunks`, {
+    method: "POST",
+    body: JSON.stringify({ session_id: sessionId, seq, text, continues }),
+  });
+}
+
+// Note templates: built-ins are read-only; custom ones are "custom:<id>".
+export function fetchNoteTemplates() {
+  return request("/api/note_templates");
+}
+
+export function createNoteTemplate(template) {
+  return request("/api/note_templates", { method: "POST", body: JSON.stringify(template) });
+}
+
+export function updateNoteTemplate(key, template) {
+  return request(`/api/note_templates/${encodeURIComponent(key)}`, {
+    method: "PATCH",
+    body: JSON.stringify(template),
+  });
+}
+
+export function deleteNoteTemplate(key) {
+  return request(`/api/note_templates/${encodeURIComponent(key)}`, { method: "DELETE" });
+}
+
+export function draftNoteTemplate({ description, example }) {
+  return request("/api/note_templates/draft", {
+    method: "POST",
+    body: JSON.stringify({ description, example }),
+  });
+}
+
 /**
  * Streams POST /api/visits/:id/generate via fetch + ReadableStream.
  * Emits section_start, delta, done, and error events as they arrive.
