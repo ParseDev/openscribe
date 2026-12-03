@@ -23,7 +23,6 @@ import {
   fetchSettings,
   fetchVisit,
   fetchVisits,
-  isHosted,
   streamGenerate,
   updateVisit,
 } from "./api";
@@ -35,10 +34,8 @@ import SettingsModal from "./components/SettingsModal";
 import PatientPicker from "./components/PatientPicker";
 import VisitRail from "./components/VisitRail";
 import AccountMenu from "./components/AccountMenu";
-import HostedNotice from "./components/HostedNotice";
 
 const USER_EMAIL = currentUserEmail();
-const HOSTED = isHosted();
 
 function getInitialVisitId() {
   const params = new URLSearchParams(window.location.search);
@@ -478,7 +475,6 @@ export default function App() {
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-paper text-ink">
-      {HOSTED && <HostedNotice />}
     <div className="flex min-h-0 w-full flex-1 overflow-hidden">
       <Sidebar
         visits={visits}
