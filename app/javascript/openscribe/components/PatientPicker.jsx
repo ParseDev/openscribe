@@ -85,7 +85,12 @@ export default function PatientPicker({
       {open && (
         <PatientPopover
           visit={visit}
-          align={variant === "chip" ? "left-0" : "right-0"}
+          placement={
+            variant === "chip"
+              ? "left-0 w-[min(340px,calc(100vw-2rem))]"
+              : // The details rail is narrow and scrolls (overflow clips), so match the row width.
+                "inset-x-0"
+          }
           onClose={() => setOpen(false)}
           onAttach={onAttach}
           onCreate={onCreate}
@@ -96,7 +101,7 @@ export default function PatientPicker({
   );
 }
 
-function PatientPopover({ visit, align, onClose, onAttach, onCreate, onDetach }) {
+function PatientPopover({ visit, placement, onClose, onAttach, onCreate, onDetach }) {
   const listId = useId();
   const [query, setQuery] = useState("");
   const [patients, setPatients] = useState(null);
@@ -182,7 +187,7 @@ function PatientPopover({ visit, align, onClose, onAttach, onCreate, onDetach })
     <div
       role="dialog"
       aria-label="Choose patient"
-      className={`absolute top-full ${align} z-40 mt-1.5 w-[min(340px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-line bg-white shadow-xl`}
+      className={`absolute top-full ${placement} z-40 mt-1.5 overflow-hidden rounded-2xl border border-line bg-white shadow-xl`}
     >
       {creating ? (
         <form
