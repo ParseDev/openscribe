@@ -36,6 +36,16 @@ class AuthTest < ActionDispatch::IntegrationTest
     assert_equal visits.map(&:patient_name).sort, JSON.parse(response.body).map { |v| v["patient_name"] }.sort
   end
 
+  test "signup publishes openscribe.user_created once the account is committed" do
+    events = []
+    callback = ->(event) { events << event.payload }
+    ActiveSupport::Notifications.subscribed(callback, "openscribe.user_created") do
+      post "/signup", params: { user: { email_address: "event@example.com", password: "correct-horse" } }
+      post "/signup", params: { user: { email_address: "bad", password: "correct-horse" } }
+    end
+    assert_equal [{ user_id: User.find_by!(email_address: "event@example.com").id }], events
+  end
+
   test "signup shows inline errors" do
     assert_no_difference -> { User.count } do
       post "/signup", params: { user: { email_address: "nope", password: "short" } }
