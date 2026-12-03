@@ -13,10 +13,11 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
 
   test "API requires sign in" do
     [
-      [:get, "/api/visits"], [:get, "/api/visits/#{visits(:one).id}"], [:post, "/api/visits"],
-      [:patch, "/api/visits/#{visits(:one).id}"], [:delete, "/api/visits/#{visits(:one).id}"],
-      [:post, "/api/visits/#{visits(:with_transcript).id}/generate"], [:get, "/api/settings"],
-      [:put, "/api/settings"], [:post, "/api/settings/test"], [:post, "/api/transcribe"],
+      [:get, "/api/visits"], [:get, "/api/visits/#{visits(:one).uuid}"], [:post, "/api/visits"],
+      [:patch, "/api/visits/#{visits(:one).uuid}"], [:delete, "/api/visits/#{visits(:one).uuid}"],
+      [:post, "/api/visits/#{visits(:with_transcript).uuid}/note"], [:get, "/api/settings"],
+      [:put, "/api/settings"], [:post, "/api/settings/test"], [:post, "/api/transcriptions"],
+      [:post, "/api/visits/#{visits(:one).uuid}/transcriptions"], [:get, "/api/patients/#{patients(:alex).uuid}"],
       [:get, "/api/catalog"], [:get, "/api/me"], [:get, "/api/patients"], [:post, "/api/patients"]
     ].each do |verb, path|
       send(verb, path)
@@ -27,7 +28,7 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
   end
 
   test "workspace redirects to login when signed out; landing and health stay public" do
-    get "/app"
+    get "/visits"
     assert_redirected_to "/login"
     get "/"
     assert_response :success
@@ -47,13 +48,13 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
 
   test "another user's visit is not found for show, update, destroy, generate and transcribe" do
     sign_in_as @user
-    get "/api/visits/#{@foreign.id}"
+    get "/api/visits/#{@foreign.uuid}"
     assert_response :not_found
 
-    patch "/api/visits/#{@foreign.id}", params: { visit: { patient_name: "Hijacked" } }
+    patch "/api/visits/#{@foreign.uuid}", params: { visit: { patient_name: "Hijacked" } }
     assert_response :not_found
 
-    delete "/api/visits/#{@foreign.id}"
+    delete "/api/visits/#{@foreign.uuid}"
     assert_response :not_found
 
     called = false
@@ -63,10 +64,10 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
     gateway.define_singleton_method(:transcribe) { |*, **| called = true; "Injected text" }
     with_gateway(gateway) do
       with_transcriber(gateway) do
-        post "/api/visits/#{@foreign.id}/generate"
+        post "/api/visits/#{@foreign.uuid}/note"
         assert_response :not_found
 
-        post "/api/transcribe", params: { audio: audio, visit_id: @foreign.id }
+        post "/api/visits/#{@foreign.uuid}/transcriptions", params: { audio: audio }
         assert_response :not_found
       end
     end
@@ -82,7 +83,7 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
     sign_in_as @user
     post "/api/visits", params: { visit: { patient_name: "Mine", user_id: @other.id } }
     assert_response :created
-    assert_equal @user, Visit.find(JSON.parse(response.body)["id"]).user
+    assert_equal @user, Visit.find_by!(uuid: JSON.parse(response.body)["id"]).user
   end
 
   test "settings, settings test and the gateway are per user" do
@@ -126,7 +127,7 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
       .to_return(status: 200, body: openai_responses_stream("## Plan\nRest"))
 
     sign_in_as @user
-    post "/api/visits/#{visits(:with_transcript).id}/generate"
+    post "/api/visits/#{visits(:with_transcript).uuid}/note"
     assert_response :success
     assert_includes response.body, "event: done"
     assert_requested stub
@@ -145,31 +146,31 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
     gateway.define_singleton_method(:transcribe) { |*, **| "ok" }
     with_transcriber(gateway) do
       Api::TranscriptionsController::SEGMENTS_PER_HOUR.times do
-        post "/api/transcribe", params: { audio: audio }
+        post "/api/transcriptions", params: { audio: audio }
         assert_response :success
       end
-      post "/api/transcribe", params: { audio: audio }
+      post "/api/transcriptions", params: { audio: audio }
       assert_response :too_many_requests
       assert_match(/Too many requests/, JSON.parse(response.body)["error"])
     end
 
     # Generate has its own budget; a visit without a transcript is a cheap 422.
     30.times do
-      post "/api/visits/#{visits(:one).id}/generate"
+      post "/api/visits/#{visits(:one).uuid}/note"
       assert_response :unprocessable_entity
     end
-    post "/api/visits/#{visits(:one).id}/generate"
+    post "/api/visits/#{visits(:one).uuid}/note"
     assert_response :too_many_requests
 
     # Another user from the same IP is unaffected.
     sign_in_as @other
-    post "/api/visits/#{@foreign.id}/generate", headers: { "Accept" => "application/json" }
+    post "/api/visits/#{@foreign.uuid}/note", headers: { "Accept" => "application/json" }
     assert_not_equal 429, response.status
   end
 
   test "transcript over 60,000 characters is rejected with 422 JSON" do
     sign_in_as @user
-    patch "/api/visits/#{visits(:one).id}", params: { visit: { transcript: "a" * 60_001 } }
+    patch "/api/visits/#{visits(:one).uuid}", params: { visit: { transcript: "a" * 60_001 } }
     assert_response :unprocessable_entity
     assert_match(/60,000/, JSON.parse(response.body)["errors"].join)
 
@@ -177,7 +178,7 @@ class ApiIsolationTest < ActionDispatch::IntegrationTest
     gateway = Object.new
     gateway.define_singleton_method(:transcribe) { |*, **| "more words" }
     with_transcriber(gateway) do
-      post "/api/transcribe", params: { audio: audio, visit_id: visits(:one).id }
+      post "/api/visits/#{visits(:one).uuid}/transcriptions", params: { audio: audio }
     end
     assert_response :unprocessable_entity
     assert_match(/60,000/, JSON.parse(response.body)["error"])

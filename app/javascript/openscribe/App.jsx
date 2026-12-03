@@ -37,22 +37,17 @@ import AccountMenu from "./components/AccountMenu";
 
 const USER_EMAIL = currentUserEmail();
 
-function getInitialVisitId() {
-  const params = new URLSearchParams(window.location.search);
-  const raw = params.get("visit");
-  if (!raw) return null;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+// The workspace lives at /visits; /visits/:uuid opens one visit.
+const VISIT_PATH = /^\/visits\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i;
+
+function visitIdFromPath(pathname = window.location.pathname) {
+  const match = pathname.match(VISIT_PATH);
+  return match ? match[1].toLowerCase() : null;
 }
 
 function setUrlVisitId(id) {
-  const url = new URL(window.location.href);
-  if (id) {
-    url.searchParams.set("visit", String(id));
-  } else {
-    url.searchParams.delete("visit");
-  }
-  window.history.replaceState({}, "", url.toString());
+  const path = id ? `/visits/${id}` : "/visits";
+  if (window.location.pathname !== path) window.history.pushState({}, "", path);
 }
 
 export default function App() {
@@ -60,7 +55,7 @@ export default function App() {
   const [visitsLoading, setVisitsLoading] = useState(true);
   const [search, setSearch] = useState("");
 
-  const [selectedId, setSelectedId] = useState(() => getInitialVisitId());
+  const [selectedId, setSelectedId] = useState(() => visitIdFromPath());
   const [visit, setVisit] = useState(null);
   const [visitLoading, setVisitLoading] = useState(false);
 
@@ -207,6 +202,15 @@ export default function App() {
     setVisitLoading(Boolean(id));
     setSelectedId(id);
   };
+
+  // Back/forward between /visits URLs.
+  const selectVisitRef = useRef(selectVisit);
+  selectVisitRef.current = selectVisit;
+  useEffect(() => {
+    const onPopState = () => selectVisitRef.current(visitIdFromPath());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   const acceptVisitUpdate = (updated, changes = updated) => {
     setVisit((current) => current?.id === updated.id ? { ...current, ...changes } : current);

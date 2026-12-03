@@ -14,7 +14,7 @@ class PagesTest < ActionDispatch::IntegrationTest
 
   test "app page mounts the React SPA with Vite assets and fonts" do
     sign_in_as users(:one)
-    get "/app"
+    get "/visits"
     assert_response :success
     assert_includes response.body, 'id="openscribe-app"'
     assert_includes response.body, "DM+Sans"
@@ -32,8 +32,23 @@ class PagesTest < ActionDispatch::IntegrationTest
   test "app page flags hosted mode" do
     sign_in_as users(:one)
     with_env("HOSTED" => "true") do
-      get "/app"
+      get "/visits"
     end
     assert_includes response.body, '<meta name="openscribe-hosted" content="true">'
+  end
+
+  test "a visit URL serves the workspace; old /app URLs redirect" do
+    sign_in_as users(:one)
+    get "/visits/#{visits(:one).uuid}"
+    assert_response :success
+    assert_includes response.body, 'id="openscribe-app"'
+
+    get "/app"
+    assert_redirected_to "/visits"
+    assert_response :moved_permanently
+    get "/app", params: { visit: visits(:one).id }
+    assert_redirected_to "/visits/#{visits(:one).uuid}"
+    get "/app", params: { visit: visits(:other_user_visit).id }
+    assert_redirected_to "/visits"
   end
 end

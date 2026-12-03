@@ -7,7 +7,7 @@ choose. Review and edit the draft one section at a time.
 ## Architecture
 
 - Rails 8.1 serves the landing page and the JSON API. React 19, Vite, and Tailwind
-  4 power the workspace at `/app`.
+  4 power the workspace at `/visits`; `/visits/:id` opens one visit.
 - Email and password accounts use the Rails 8 authentication generator
   (`has_secure_password`, database sessions, a signed cookie). Every visit and
   setting belongs to one account, and the API only reads the signed-in user's
@@ -15,12 +15,20 @@ choose. Review and edit the draft one section at a time.
 - SQLite stores users, visits, and settings. Each note has the shape
   `{"template":"soap","sections":[{"key":"plan","title":"Plan","markdown":"..."}]}`.
   The order of sections in the array is the order shown in the workspace.
-- `POST /api/visits/:id/generate` streams `section_start`, `delta`, `done`, and
-  `error` events. `PATCH /api/visits/:id` saves edits.
+- Visits and patients are identified by random UUIDs in the API and in URLs;
+  integer primary keys never leave the server.
+- REST API (JSON, session cookie + `X-CSRF-Token`):
+  - `GET|POST /api/visits`, `GET|PATCH|DELETE /api/visits/:id`
+  - `POST /api/visits/:id/note` writes the note and streams `section_start`,
+    `delta`, `done`, and `error` Server-Sent Events.
+  - `POST /api/visits/:id/transcriptions` appends a recorded audio segment to
+    the visit transcript; `POST /api/transcriptions` only transcribes.
+  - `GET|POST /api/patients`, `GET|PATCH /api/patients/:id`
+  - `GET|PUT /api/settings`, `POST /api/settings/test`, `GET /api/catalog`, `GET /api/me`
 - Note generation goes through [RubyLLM](https://rubyllm.com) in
   `app/lib/llm_gateway.rb`. Each request builds its own `RubyLLM.context` with
   the signed-in account's key, so accounts never share credentials.
-- MediaRecorder sends multipart audio to `POST /api/transcribe`. The adapters in
+- MediaRecorder sends multipart audio segments to the visit's transcriptions. The adapters in
   `app/lib/transcription/` call the selected speech-to-text provider directly.
 
 ## Local setup

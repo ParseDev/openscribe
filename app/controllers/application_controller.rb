@@ -1,7 +1,7 @@
 class ApplicationController < ActionController::Base
   include Authentication
 
-  # The SPA reads the token from <meta name="csrf-token"> on /app and sends it
+  # The SPA reads the token from <meta name="csrf-token"> on /visits and sends it
   # as X-CSRF-Token; the server-rendered auth forms embed it as a hidden field.
   protect_from_forgery with: :exception
 

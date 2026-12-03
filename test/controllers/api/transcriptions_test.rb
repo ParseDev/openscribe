@@ -21,7 +21,7 @@ class ApiTranscriptionsTest < ActionDispatch::IntegrationTest
   test "transcribe appends to visit transcript and reports the duration" do
     visit = visits(:one)
     with_transcriber(fake_transcriber("Doctor: how are you. Patient: fine.")) do
-      post "/api/transcriptions", params: { audio: upload, visit_id: visit.id }
+      post "/api/visits/#{visit.uuid}/transcriptions", params: { audio: upload }
       assert_response :success
       body = JSON.parse(response.body)
       assert_equal "Doctor: how are you. Patient: fine.", body["text"]
@@ -30,10 +30,10 @@ class ApiTranscriptionsTest < ActionDispatch::IntegrationTest
     assert_includes visit.reload.transcript, "how are you"
   end
 
-  test "transcribe alias route /api/transcribe works" do
+  test "a visit_id form field also targets the visit" do
     visit = visits(:one)
     with_transcriber(fake_transcriber("Patient reports mild headache.")) do
-      post "/api/transcribe", params: { audio: upload, visit_id: visit.id }
+      post "/api/transcriptions", params: { audio: upload, visit_id: visit.uuid }
       assert_response :success
       body = JSON.parse(response.body)
       assert_equal "Patient reports mild headache.", body["text"]
@@ -52,7 +52,7 @@ class ApiTranscriptionsTest < ActionDispatch::IntegrationTest
     events = []
     callback = ->(event) { events << event.payload }
     ActiveSupport::Notifications.subscribed(callback, "openscribe.stt_usage") do
-      post "/api/transcribe", params: { audio: upload }
+      post "/api/transcriptions", params: { audio: upload }
     end
     assert_response :success
     assert_equal "Cough for ten days.", JSON.parse(response.body)["text"]
@@ -61,7 +61,7 @@ class ApiTranscriptionsTest < ActionDispatch::IntegrationTest
   end
 
   test "transcribe rejects a multipart field that is not a file" do
-    post "/api/transcribe", params: { audio: "not an upload" }
+    post "/api/transcriptions", params: { audio: "not an upload" }
     assert_response :unprocessable_entity
     assert_match(/must be a file/, JSON.parse(response.body)["error"])
   end

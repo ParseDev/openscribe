@@ -21,4 +21,10 @@ class PagesController < ApplicationController
   def app
     render layout: false
   end
+
+  # Old workspace URL (/app, /app?visit=<integer id>).
+  def legacy_app
+    visit = Current.user.visits.find_by(id: params[:visit]) if params[:visit].to_s.match?(/\A\d+\z/)
+    redirect_to visit ? visit_path(visit) : visits_path, status: :moved_permanently
+  end
 end

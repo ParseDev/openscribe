@@ -1,11 +1,14 @@
 alex:
+  uuid: a40bdf1c-3a20-5fe6-9fd8-4af7b618df30
   user: one
   name: Alex One
 
 sam:
+  uuid: d525f270-4947-58b4-8baf-4eaf3c90292a
   user: one
   name: Sam Two
 
 riley:
+  uuid: c286d9f1-b8e6-5363-a46c-c46efe19a52e
   user: two
   name: Riley Other

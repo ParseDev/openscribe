@@ -7,12 +7,14 @@ module Api
     # still streaming. Capture the user up front and never read Current after.
     before_action :set_user
     before_action :set_visit, only: %i[show update destroy generate]
+
+    class PatientNotFound < StandardError; end
     rate_limit to: 30, within: 1.hour, only: :generate, name: "generate",
                by: -> { @user.id }, store: rate_limit_store,
                with: -> { render_rate_limited_json }
 
     def index
-      scope = @user.visits.order(occurred_at: :desc)
+      scope = @user.visits.includes(:patient).order(occurred_at: :desc)
       if params[:q].present?
         q = "%#{Visit.sanitize_sql_like(params[:q].downcase)}%"
         scope = scope.where(
@@ -28,18 +30,22 @@ module Api
     end
 
     def create
-      visit = @user.visits.new(visit_params)
+      visit = @user.visits.new(visit_attributes)
       visit.save!
       render json: payload(visit), status: :created
     rescue ActiveRecord::RecordInvalid => e
       render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
+    rescue PatientNotFound
+      render json: { errors: ["Patient not found"] }, status: :unprocessable_entity
     end
 
     def update
-      @visit.update!(visit_params)
+      @visit.update!(visit_attributes)
       render json: payload(@visit)
     rescue ActiveRecord::RecordInvalid => e
       render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
+    rescue PatientNotFound
+      render json: { errors: ["Patient not found"] }, status: :unprocessable_entity
     end
 
     def destroy
@@ -47,7 +53,7 @@ module Api
       head :no_content
     end
 
-    # POST /api/visits/:id/generate — Server-Sent Events:
+    # POST /api/visits/:id/note — (re)writes the note and streams Server-Sent Events:
     #   event: section_start  data: {"key","title"}
     #   event: delta          data: {"key","text"}
     #   event: done           data: {"model"}
@@ -136,7 +142,18 @@ module Api
     end
 
     def set_visit
-      @visit = @user.visits.find(params[:id])
+      @visit = @user.visits.find_by!(uuid: params[:id].to_s)
+    end
+
+    # patient_id in the API is the patient's UUID; an id the user does not own
+    # is reported like a missing one.
+    def visit_attributes
+      attrs = visit_params
+      return attrs unless attrs.key?(:patient_id)
+
+      patient_uuid = attrs.delete(:patient_id).presence
+      attrs[:patient] = patient_uuid && (@user.patients.find_by(uuid: patient_uuid.to_s) || raise(PatientNotFound))
+      attrs
     end
 
     def visit_params
@@ -147,16 +164,21 @@ module Api
     end
 
     def summary(visit)
-      visit.as_json(only: %w[id patient_id patient_name provider_name specialty occurred_at
+      visit.as_json(only: %w[patient_name provider_name specialty occurred_at
                              status model_used updated_at]).merge(
+        public_ids(visit),
         "has_note" => visit.note.present?,
         "preview" => visit.note_sections.first&.dig("markdown").to_s[0, 120]
       )
     end
 
     def payload(visit)
-      visit.as_json(only: %w[id patient_id patient_name provider_name specialty occurred_at
-                             status transcript note model_used created_at updated_at])
+      visit.as_json(only: %w[patient_name provider_name specialty occurred_at
+                             status transcript note model_used created_at updated_at]).merge(public_ids(visit))
+    end
+
+    def public_ids(visit)
+      { "id" => visit.uuid, "patient_id" => visit.patient&.uuid }
     end
 
     def sse(event, data)

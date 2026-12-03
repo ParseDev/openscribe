@@ -181,7 +181,7 @@
     </nav>
     <div class="nav-auth">
       <% if signed_in %>
-        <a class="btn btn-pen btn-small" href="/app">Open workspace</a>
+        <a class="btn btn-pen btn-small" href="/visits">Open workspace</a>
       <% else %>
         <a class="nav-login" href="/login">Log in</a>
         <a class="btn btn-pen btn-small" href="/signup">Sign up</a>
@@ -198,7 +198,7 @@
             <p>Record the visit or paste a transcript. OpenScribe writes a SOAP, full or procedure note with the model you pick. You review every section before it goes anywhere.</p>
             <div class="hero-ctas">
               <% if signed_in %>
-                <a class="btn btn-pen" href="/app">Open workspace</a>
+                <a class="btn btn-pen" href="/visits">Open workspace</a>
               <% else %>
                 <a class="btn btn-pen" href="/signup">Create a free account</a>
               <% end %>
@@ -327,7 +327,7 @@
         <a href="<%= repo_url %>">GitHub</a>
         <a href="#self-host">Self-host</a>
         <a href="<%= repo_url %>/blob/main/LICENSE">License</a>
-        <% if signed_in %><a href="/app">Workspace</a><% else %><a href="/login">Log in</a><% end %>
+        <% if signed_in %><a href="/visits">Workspace</a><% else %><a href="/login">Log in</a><% end %>
       </nav>
     </div>
   </footer>

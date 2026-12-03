@@ -133,6 +133,10 @@ export function deleteVisit(id) {
   return request(`/api/visits/${id}`, { method: "DELETE" });
 }
 
+export function fetchPatient(id) {
+  return request(`/api/patients/${id}`);
+}
+
 export function fetchPatients(query = "", signal) {
   const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
   return request(`/api/patients${qs}`, { signal });
@@ -167,15 +171,15 @@ export function fetchCatalog() {
 export function transcribeAudio(blob, { visitId, filename = "recording.webm" } = {}) {
   const form = new FormData();
   form.append("audio", blob, filename);
-  if (visitId) form.append("visit_id", String(visitId));
-  return request("/api/transcribe", {
+  const path = visitId ? `/api/visits/${visitId}/transcriptions` : "/api/transcriptions";
+  return request(path, {
     method: "POST",
     body: form,
   });
 }
 
 /**
- * Streams POST /api/visits/:id/generate via fetch + ReadableStream.
+ * Streams POST /api/visits/:id/note via fetch + ReadableStream.
  * Emits section_start, delta, done, and error events as they arrive.
  */
 export async function streamGenerate(
@@ -186,7 +190,7 @@ export async function streamGenerate(
   if (template) payload.template = template;
   if (sectionKey) payload.section_key = sectionKey;
 
-  const res = await fetch(`/api/visits/${visitId}/generate`, {
+  const res = await fetch(`/api/visits/${visitId}/note`, {
     method: "POST",
     credentials: "same-origin",
     headers: {

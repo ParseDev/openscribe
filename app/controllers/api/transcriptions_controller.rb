@@ -1,4 +1,6 @@
 module Api
+  # POST /api/visits/:visit_id/transcriptions appends a recorded segment to the
+  # visit's transcript; POST /api/transcriptions only transcribes.
   class TranscriptionsController < ApplicationController
     MAX_BYTES = 25.megabytes
     # Recordings upload a short segment every ~20 seconds while the visit
@@ -21,7 +23,7 @@ module Api
 
       # Resolve the visit before calling the provider so a foreign or missing
       # visit never costs a transcription.
-      visit = Current.user.visits.find(params[:visit_id]) if params[:visit_id].present?
+      visit = Current.user.visits.find_by!(uuid: params[:visit_id].to_s) if params[:visit_id].present?
 
       ProviderResolver.current.authorize!(Current.user, :transcribe)
       transcriber = Transcription.from_settings(Current.user)
