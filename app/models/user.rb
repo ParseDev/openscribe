@@ -6,6 +6,7 @@ class User < ApplicationRecord
   has_many :visits, dependent: :destroy
   has_many :patients, dependent: :destroy
   has_many :settings, dependent: :destroy
+  has_many :note_templates, dependent: :destroy
 
   normalizes :email_address, with: ->(e) { e.to_s.strip.downcase }
 

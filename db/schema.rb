@@ -10,7 +10,19 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_230000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_240001) do
+  create_table "note_templates", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "name", null: false
+    t.string "description"
+    t.text "visit_prompt"
+    t.json "sections", default: [], null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id", "name"], name: "index_note_templates_on_user_id_and_name"
+    t.index ["user_id"], name: "index_note_templates_on_user_id"
+  end
+
   create_table "patients", force: :cascade do |t|
     t.integer "user_id", null: false
     t.string "name", null: false
@@ -66,6 +78,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_230000) do
     t.index ["user_id"], name: "index_visits_on_user_id"
   end
 
+  add_foreign_key "note_templates", "users"
   add_foreign_key "patients", "users"
   add_foreign_key "sessions", "users"
   add_foreign_key "settings", "users"

@@ -54,7 +54,7 @@ module Api
     #   event: error          data: {"message"}
     def generate
       if @visit.transcript.blank?
-        return render json: { errors: ["Add a transcript first (record audio or paste text)."] },
+        return render json: { errors: [ "Add a transcript first (record audio or paste text)." ] },
                       status: :unprocessable_entity
       end
 
@@ -65,9 +65,13 @@ module Api
       rescue ProviderResolver::Denied => e
         return render_denied(e)
       rescue LlmGateway::Error => e
-        return render json: { errors: [e.message] }, status: :unprocessable_entity
+        return render json: { errors: [ e.message ] }, status: :unprocessable_entity
       end
-      template_key = params[:template].presence || @visit.note&.dig("template").presence || Setting.get(@user, "llm.template")
+      requested_key = params[:template].presence || @visit.note&.dig("template").presence ||
+                      Setting.get(@user, "llm.template")
+      # Unknown keys and other accounts' templates fall back to SOAP.
+      template = NoteTemplates[requested_key, @user]
+      template_key = template["key"]
       section_key = params[:section_key].presence
 
       response.headers["Content-Type"] = "text/event-stream"
@@ -77,12 +81,12 @@ module Api
       target_section =
         if section_key
           @visit.note_sections.find { |s| s["key"] == section_key } ||
-            NoteTemplates.sections(template_key).find { |s| s["key"] == section_key } ||
+            template["sections"].find { |s| s["key"] == section_key } ||
             { "key" => section_key, "title" => section_key.tr("_", " ").capitalize }
         end
 
       parser = SectionParser.new(
-        template_key: template_key,
+        template: template,
         section: target_section,
         on_section: ->(key, title) { sse("section_start", key: key, title: title) },
         on_delta: ->(key, text) { sse("delta", key: key, text: text) }
@@ -93,7 +97,7 @@ module Api
       begin
         gateway.stream_chat(
           system: NoteTemplates.system_prompt(
-            template_key: template_key,
+            template: template,
             visit: @visit,
             section_title: target_section&.dig("title")
           ),

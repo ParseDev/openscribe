@@ -10,7 +10,7 @@ module Api
     }.freeze
 
     def show
-      render json: Setting.safe_view(Current.user)
+      render json: view(Current.user)
     end
 
     def update
@@ -25,12 +25,12 @@ module Api
       Setting.transaction do
         update_llm(user, permitted)
         update_stt(user, permitted)
-        Setting.put(user, "llm.template", permitted[:template]) if permitted.key?(:template)
+        update_template(user, permitted[:template]) if permitted.key?(:template)
       end
 
-      render json: Setting.safe_view(user)
+      render json: view(user)
     rescue ProviderError => e
-      render json: { errors: [e.message] }, status: :unprocessable_entity
+      render json: { errors: [ e.message ] }, status: :unprocessable_entity
     end
 
     def test
@@ -45,6 +45,19 @@ module Api
 
     def resolver
       @resolver ||= ProviderResolver.current
+    end
+
+    def view(user)
+      Setting.safe_view(user).merge("templates" => NoteTemplates.catalog(user))
+    end
+
+    # The default template is a built-in or one of this account's own.
+    def update_template(user, key)
+      key = key.to_s.strip
+      return Setting.put(user, "llm.template", nil) if key.empty?
+      raise ProviderError, "Choose one of your note templates." unless NoteTemplates.valid_key?(key, user: user)
+
+      Setting.put(user, "llm.template", key)
     end
 
     # A managed value can be resubmitted unchanged (the UI may echo it), but
