@@ -6,6 +6,7 @@ class User < ApplicationRecord
   has_many :visits, dependent: :destroy
   has_many :patients, dependent: :destroy
   has_many :settings, dependent: :destroy
+  has_many :live_transcriptions, dependent: :delete_all
 
   # Published once the new account is committed (payload: user_id), so a
   # hosting layer can react to sign-ups, e.g. by notifying the operator.

@@ -10,7 +10,21 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_230001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_230002) do
+  create_table "live_transcriptions", force: :cascade do |t|
+    t.string "uuid", limit: 36, null: false
+    t.integer "user_id", null: false
+    t.integer "visit_id", null: false
+    t.string "provider", null: false
+    t.string "model", null: false
+    t.float "billed_seconds", default: 0.0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id"], name: "index_live_transcriptions_on_user_id"
+    t.index ["uuid"], name: "index_live_transcriptions_on_uuid", unique: true
+    t.index ["visit_id"], name: "index_live_transcriptions_on_visit_id"
+  end
+
   create_table "patients", force: :cascade do |t|
     t.integer "user_id", null: false
     t.string "name", null: false
@@ -70,6 +84,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_230001) do
     t.index ["uuid"], name: "index_visits_on_uuid", unique: true
   end
 
+  add_foreign_key "live_transcriptions", "users"
+  add_foreign_key "live_transcriptions", "visits"
   add_foreign_key "patients", "users"
   add_foreign_key "sessions", "users"
   add_foreign_key "settings", "users"

@@ -240,7 +240,7 @@ export default function App() {
       selectVisit(created.id);
       setTab("transcript");
       const started = await recording;
-      if (!started.ok && started.error && selectedRef.current === created.id) setErrorBanner(started.error);
+      if (!started.ok && started.error && selectedRef.current === created.id) setErrorBanner(started.error, started.link);
     } catch (err) {
       setErrorBanner(err.message || "Could not create visit.");
     } finally {
@@ -253,12 +253,12 @@ export default function App() {
     const id = visit.id;
     setTab("transcript");
     const started = await recorder.start(id);
-    if (!started.ok && started.error && selectedRef.current === id) setErrorBanner(started.error);
+    if (!started.ok && started.error && selectedRef.current === id) setErrorBanner(started.error, started.link);
   };
 
   // One step: stop recording, wait for the last words, write the note.
   const handleFinishVisit = async () => {
-    const { visitId: id, failed } = await recorder.finish();
+    const { visitId: id, failed, error, link } = await recorder.finish();
     if (!id) return;
     let fresh;
     try {
@@ -269,7 +269,13 @@ export default function App() {
     if (selectedRef.current !== id) return;
     setVisit((current) => (current?.id === id ? { ...current, transcript: fresh.transcript } : current));
     if (failed > 0) {
-      setErrorBanner("Part of the recording is not transcribed yet. Retry it from the transcript, then create the note.");
+      // Say why (for example out of credits) rather than only "retry".
+      setErrorBanner(
+        error
+          ? `${error.replace(/\.?$/, ".")} The untranscribed audio is kept: use Retry under the transcript, then create the note.`
+          : "Part of the recording is not transcribed yet. Use Retry under the transcript, then create the note.",
+        link
+      );
       return;
     }
     if (fresh.transcript?.trim()) runGeneration({ transcript: fresh.transcript });

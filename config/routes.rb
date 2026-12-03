@@ -20,6 +20,8 @@ Rails.application.routes.draw do
       post :note, on: :member, action: :generate
       # Appends a recorded audio segment to the visit's transcript.
       resources :transcriptions, only: :create
+      # Streams audio straight to the provider; text comes back here.
+      resources :live_transcriptions, only: %i[create update]
     end
     resources :patients, only: %i[index show create update]
     resource :settings, only: %i[show update], controller: "settings" do

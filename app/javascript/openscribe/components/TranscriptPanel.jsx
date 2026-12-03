@@ -45,6 +45,10 @@ export default function TranscriptPanel({
   const [saveState, setSaveState] = useState("idle"); // idle | dirty | saving | saved | error
   const textRef = useRef(null);
   const endRef = useRef(null);
+  const liveRef = useRef(null);
+  const streaming = live && recorder.liveMode;
+  const liveFinal = streaming ? recorder.liveText.final : "";
+  const livePartial = streaming ? recorder.liveText.partial : "";
 
   useEffect(() => {
     setDraft(visit?.transcript || "");
@@ -53,10 +57,11 @@ export default function TranscriptPanel({
   // Keep the newest words in view while the transcript grows.
   useEffect(() => {
     if (!live) return;
-    const el = textRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    for (const el of [textRef.current, liveRef.current]) {
+      if (el) el.scrollTop = el.scrollHeight;
+    }
     endRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [live, visit?.transcript]);
+  }, [live, visit?.transcript, liveFinal, livePartial]);
 
   const commitTranscript = async (value = draft) => {
     if (saveState === "saving") return;
@@ -76,11 +81,16 @@ export default function TranscriptPanel({
     }
   };
 
-  const wordCount = draft.trim() ? draft.trim().split(/\s+/).length : 0;
+  const counted = streaming ? `${draft} ${liveFinal} ${livePartial}` : draft;
+  const wordCount = counted.trim() ? counted.trim().split(/\s+/).length : 0;
   const isEmpty = !draft.trim();
   const status = live ? recorder.status : "idle";
   const uploading = live && recorder.pending > 0;
-  const showHero = isEmpty && !live && saveState !== "dirty";
+  // Untranscribed audio for this visit, kept for a retry after recording.
+  const needsRetry = recorder.failed > 0 && recorder.failedVisitIds.includes(visit?.id);
+  const showHero = isEmpty && !live && !needsRetry && saveState !== "dirty";
+  const saved = visit?.transcript || "";
+  const separator = saved && recorder.liveText.first && (liveFinal || livePartial) ? "\n\n" : "";
 
   return (
     <section
@@ -103,17 +113,22 @@ export default function TranscriptPanel({
                 <IconLoader2 size={13} stroke={2} className="animate-spin text-primary" />
                 Transcribing the last few seconds
               </>
+            ) : status === "starting" ? (
+              <>
+                <IconLoader2 size={13} stroke={2} className="animate-spin text-primary" />
+                Connecting
+              </>
             ) : (
               <>
                 <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
-                Text appears every few seconds as you talk
+                {streaming ? "Live transcript" : "Text appears every few seconds as you talk"}
               </>
             )}
           </span>
         )}
       </div>
 
-      {live && recorder.error && (
+      {(live || needsRetry) && recorder.error && (
         <div className="mx-3.5 mt-3 flex flex-wrap items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[12.5px] leading-snug text-red-700">
           <IconAlertCircle size={15} stroke={1.9} className="mt-0.5 shrink-0" />
           <span className="min-w-0 flex-1">
@@ -126,7 +141,7 @@ export default function TranscriptPanel({
                 </a>
               </>
             )}
-            {recorder.failed > 0 && " Audio is kept until it is transcribed."}
+            {needsRetry && " Audio is kept until it is transcribed."}
           </span>
         </div>
       )}
@@ -165,6 +180,27 @@ export default function TranscriptPanel({
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col p-3.5">
+          {streaming ? (
+            <div
+              ref={liveRef}
+              role="log"
+              aria-live="polite"
+              aria-label="Live transcript"
+              data-testid="live-transcript"
+              className="os-scroll min-h-36 w-full flex-1 overflow-y-auto whitespace-pre-wrap p-2 text-[14px] leading-[1.7] text-[#28332f] md:min-h-52"
+            >
+              {saved || liveFinal || livePartial ? (
+                <>
+                  {saved}
+                  {separator}
+                  {liveFinal}
+                  {livePartial && <span className="text-slate-400">{livePartial}</span>}
+                </>
+              ) : (
+                <span className="text-slate-500">Listening. Words show up here as they are spoken.</span>
+              )}
+            </div>
+          ) : (
           <textarea
             ref={textRef}
             value={draft}
@@ -179,6 +215,7 @@ export default function TranscriptPanel({
             aria-label="Visit transcript text"
             className="os-scroll min-h-36 w-full flex-1 resize-none rounded-lg border border-transparent bg-transparent p-2 text-[14px] leading-[1.7] text-[#28332f] placeholder:text-slate-500 focus:border-line focus:bg-white focus:outline-none md:min-h-52"
           />
+          )}
           {uploading && status === "recording" && (
             <div ref={endRef} className="flex items-center gap-2 px-2 pt-1 text-[12px] text-slate-500">
               <IconLoader2 size={13} stroke={2} className="animate-spin text-primary" />
@@ -190,8 +227,8 @@ export default function TranscriptPanel({
 
       <div className="flex min-h-9 items-center justify-between border-t border-line px-4 py-2 text-xs text-slate-600">
         <span>
-          {live ? (
-            recorder.failed > 0 ? (
+          {live || needsRetry ? (
+            needsRetry ? (
               <span className="text-red-700">
                 {recorder.failed === 1 ? "1 part" : `${recorder.failed} parts`} of the recording still need transcribing.
               </span>
@@ -214,9 +251,10 @@ export default function TranscriptPanel({
           )}
         </span>
 
-        {live && recorder.failed > 0 && (
+        {needsRetry && (
           <button
             type="button"
+            data-testid="retry-transcription"
             onClick={() => recorder.retry()}
             className="inline-flex items-center gap-1 rounded-md border border-line bg-white px-2 py-0.5 text-[11.5px] font-medium text-ink hover:border-sky cursor-pointer"
           >

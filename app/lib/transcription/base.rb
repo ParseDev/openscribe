@@ -35,6 +35,22 @@ module Transcription
       validate!
     end
 
+    # Credentials for streaming audio from the browser straight to the
+    # provider, or nil when the provider has no live API. Returns
+    # { url:, api_key:, model:, config: } with a short-lived key.
+    def live_session(reference: nil)
+      nil
+    end
+
+    # Reports streamed audio for metering (the provider never saw a file here).
+    def publish_live_usage(duration_seconds)
+      publish_usage(Result.new(text: "", duration_seconds: duration_seconds.to_f.round(3), provider: provider, model: live_model))
+    end
+
+    def live_model
+      model
+    end
+
     def transcribe(io_or_path, filename: "audio.webm", language: nil)
       language = language.to_s.strip.presence
       raise Error, "Enter a language code such as en or fr-CA." if language && !language.match?(LANGUAGE)
@@ -100,7 +116,7 @@ module Transcription
       ActiveSupport::Notifications.instrument(
         USAGE_EVENT,
         **usage_metadata.to_h.symbolize_keys,
-        user_id: user_id, provider: provider, model: model, duration_seconds: result.duration_seconds
+        user_id: user_id, provider: provider, model: result.model, duration_seconds: result.duration_seconds
       )
     rescue StandardError => e
       Rails.logger.warn("OpenScribe usage notification failed: #{e.class}")

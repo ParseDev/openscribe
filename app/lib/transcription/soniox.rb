@@ -5,6 +5,28 @@ module Transcription
   # https://soniox.com/docs/stt/async/async-transcription
   class Soniox < Base
     API = "https://api.soniox.com/v1".freeze
+    LIVE_URL = "wss://stt-rt.soniox.com/transcribe-websocket".freeze
+    LIVE_MODEL = "stt-rt-v6".freeze
+    # Longest single recording a live key may stream.
+    LIVE_MAX_SECONDS = 4 * 3600
+
+    # A single-use key valid for 60 seconds to open one stream of at most
+    # LIVE_MAX_SECONDS. https://soniox.com/docs/stt/guides/direct-stream
+    def live_session(reference: nil)
+      body = { usage_type: "transcribe_websocket", expires_in_seconds: 60, single_use: true,
+               max_session_duration_seconds: LIVE_MAX_SECONDS }
+      body[:client_reference_id] = reference.to_s[0, 256] if reference.present?
+      created = request_json(:post, "#{API}/auth/temporary-api-key", headers: auth, json: body, expect: [200, 201])
+      key = created&.dig("api_key") or raise Error, "The speech-to-text provider did not issue a live key."
+      {
+        url: LIVE_URL, api_key: key, model: live_model,
+        config: { model: live_model, audio_format: "auto", enable_speaker_diarization: true }
+      }
+    end
+
+    def live_model
+      model.start_with?("stt-rt-") ? model : LIVE_MODEL
+    end
 
     private
 
