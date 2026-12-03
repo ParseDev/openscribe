@@ -1,0 +1,30 @@
+# Tells downstream forks that main moved, so they can rebase on it.
+#
+# Sends a repository_dispatch (event "upstream-main", payload {sha}) to every
+# repo listed in the DOWNSTREAM_REPOS secret (space separated, owner/name),
+# using the DOWNSTREAM_DISPATCH_TOKEN secret (fine-grained token with
+# Contents: read and write on those repos). Without both secrets it does
+# nothing, so forks of this repo are unaffected.
+name: Notify downstream forks
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.DOWNSTREAM_DISPATCH_TOKEN }}
+      REPOS: ${{ secrets.DOWNSTREAM_REPOS }}
+    steps:
+      - name: Send repository_dispatch
+        if: env.GH_TOKEN != '' && env.REPOS != ''
+        run: |
+          for repo in $REPOS; do
+            gh api "repos/$repo/dispatches" -f event_type=upstream-main -f "client_payload[sha]=$GITHUB_SHA" --silent
+            echo "Notified a downstream repo of $GITHUB_SHA."
+          done

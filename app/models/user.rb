@@ -7,6 +7,10 @@ class User < ApplicationRecord
   has_many :patients, dependent: :destroy
   has_many :settings, dependent: :destroy
 
+  # Published once the new account is committed (payload: user_id), so a
+  # hosting layer can react to sign-ups, e.g. by notifying the operator.
+  after_create_commit { ActiveSupport::Notifications.instrument("openscribe.user_created", user_id: id) }
+
   normalizes :email_address, with: ->(e) { e.to_s.strip.downcase }
 
   validates :email_address, presence: true, length: { maximum: 254 }

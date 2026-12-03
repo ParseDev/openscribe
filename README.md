@@ -138,6 +138,9 @@ may point at a private network (for example an Ollama container) even when
   with `user_id`, `provider`, `model` and `duration_seconds`. Subscribe with
   `ActiveSupport::Notifications.subscribe` to meter usage. Both events also
   carry `visit_id` when the request belongs to a visit.
+- When an account is created (sign-up form or any other path), OpenScribe
+  publishes `openscribe.user_created` with `user_id`, after the record is
+  committed.
 - `ProviderResolver` decides the effective provider, model, endpoint and key for
   each account, and which providers and models it may choose. Subclass it and set
   `Rails.application.config.x.openscribe.provider_resolver = "MyResolver"` in an
