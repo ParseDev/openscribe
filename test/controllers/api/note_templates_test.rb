@@ -144,11 +144,11 @@ class ApiNoteTemplatesTest < ActionDispatch::IntegrationTest
       end
     end.new
     with_gateway(gateway) do
-      post "/api/visits/#{visit.id}/generate", params: { template: @mine.key }, as: :json
+      post "/api/visits/#{visit.uuid}/note", params: { template: @mine.key }, as: :json
       assert_equal @mine.key, visit.reload.note["template"]
       assert_equal "injury", visit.note["sections"].first["key"]
 
-      post "/api/visits/#{visit.id}/generate", params: { template: @theirs.key }, as: :json
+      post "/api/visits/#{visit.uuid}/note", params: { template: @theirs.key }, as: :json
       assert_equal "soap", visit.reload.note["template"]
     end
     assert_includes seen.first, "Mine only."

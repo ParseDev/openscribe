@@ -178,6 +178,33 @@ export function transcribeAudio(blob, { visitId, filename = "recording.webm" } =
   });
 }
 
+// Note templates: built-ins are read-only; custom ones are "custom:<id>".
+export function fetchNoteTemplates() {
+  return request("/api/note_templates");
+}
+
+export function createNoteTemplate(template) {
+  return request("/api/note_templates", { method: "POST", body: JSON.stringify(template) });
+}
+
+export function updateNoteTemplate(key, template) {
+  return request(`/api/note_templates/${encodeURIComponent(key)}`, {
+    method: "PATCH",
+    body: JSON.stringify(template),
+  });
+}
+
+export function deleteNoteTemplate(key) {
+  return request(`/api/note_templates/${encodeURIComponent(key)}`, { method: "DELETE" });
+}
+
+export function draftNoteTemplate({ description, example }) {
+  return request("/api/note_templates/draft", {
+    method: "POST",
+    body: JSON.stringify({ description, example }),
+  });
+}
+
 // Live transcription: a short-lived provider key for streaming from the browser.
 export function startLiveTranscription(visitId) {
   return request(`/api/visits/${visitId}/live_transcriptions`, { method: "POST" });
