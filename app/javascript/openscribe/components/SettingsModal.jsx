@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   IconCheck,
   IconAlertCircle,
+  IconBroadcast,
   IconChevronDown,
   IconLock,
   IconPlugConnected,
@@ -207,7 +208,7 @@ export default function SettingsModal({ open, onClose, settings, catalog, onSave
     setSttProvider(next);
     setSttApiKey("");
     setSttBaseUrl("");
-    setSttModel(sttProvidersMap[next]?.default || "");
+    setSttModel(sttProvidersMap[next]?.streaming_default || sttProvidersMap[next]?.default || "");
     setFeedback(null);
   };
 
@@ -275,6 +276,12 @@ export default function SettingsModal({ open, onClose, settings, catalog, onSave
     }, "Connection test failed.");
     setTesting(false);
   };
+
+  const streamingModels = new Set(currentStt.streaming_models || []);
+  const sttModelOptions = (currentStt.models || []).map((m) =>
+    streamingModels.has(m) ? { value: m, label: m, hint: "Live streaming" } : m
+  );
+  const sttStreams = streamingModels.has(sttModel.trim());
 
   const providerOptions = Object.entries(providersMap);
   const sttOptions = Object.entries(sttProvidersMap);
@@ -407,7 +414,7 @@ export default function SettingsModal({ open, onClose, settings, catalog, onSave
                 <Select id="set-stt-provider" value={sttProvider} onChange={handleSttProviderChange}>
                   {sttOptions.map(([key, meta]) => (
                     <option key={key} value={key}>
-                      {meta.label}
+                      {meta.streaming ? `${meta.label} · Live streaming` : meta.label}
                     </option>
                   ))}
                 </Select>
@@ -420,7 +427,7 @@ export default function SettingsModal({ open, onClose, settings, catalog, onSave
               ) : (
                 <ModelPicker
                   id="set-stt-model"
-                  models={currentStt.models || []}
+                  models={sttModelOptions}
                   value={sttModel}
                   onChange={setSttModel}
                   placeholder="e.g. whisper-large-v3-turbo"
@@ -428,6 +435,19 @@ export default function SettingsModal({ open, onClose, settings, catalog, onSave
               )}
             </div>
           </div>
+          {currentStt.streaming && (
+            <p
+              data-testid="stt-streaming-note"
+              className={`-mt-2 flex items-start gap-1.5 text-[12px] ${sttStreams ? "text-success" : "text-slate-500"}`}
+            >
+              <IconBroadcast size={13} stroke={2} className="mt-0.5 shrink-0" />
+              <span>
+                {sttStreams
+                  ? "Live streaming: words appear while you talk; the note is ready seconds after you stop."
+                  : `This model transcribes in batches. Pick ${currentStt.streaming_default || "a live model"} for live streaming.`}
+              </span>
+            </p>
+          )}
           {currentStt.diarization && (
             <p className="-mt-2 text-[12px] text-slate-500">
               Speaker labels: {currentStt.diarization}.
