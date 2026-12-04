@@ -10,6 +10,7 @@ import {
 } from "@tabler/icons-react";
 import Combobox from "./Combobox";
 import PatientPicker from "./PatientPicker";
+import TemplatePicker from "./TemplatePicker";
 import SPECIALTIES from "../specialties";
 
 // Read as plain text until hovered or focused.
@@ -47,6 +48,8 @@ export default function VisitRail({
   templatesMap,
   templateKey,
   onTemplateChange,
+  onTemplateSaved,
+  onTemplateDeleted,
   onFields,
   onAttachPatient,
   onCreatePatient,
@@ -135,22 +138,18 @@ export default function VisitRail({
       </Card>
 
       <Card title="Note">
-        <label className={`${rowClass} cursor-pointer`}>
-          <IconLayoutGrid size={17} stroke={1.7} className="shrink-0 text-slate-500" />
-          <select
-            aria-label="Note template"
-            value={templateKey}
-            disabled={disabled}
-            onChange={(e) => onTemplateChange(e.target.value)}
-            className="min-w-0 flex-1 cursor-pointer appearance-none bg-transparent text-[13.5px] text-ink focus:outline-none"
-          >
-            {Object.entries(templatesMap).map(([key, meta]) => (
-              <option key={key} value={key}>
-                {meta.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <TemplatePicker
+          id={`rail-template-${visit.id}`}
+          templatesMap={templatesMap}
+          value={templateKey}
+          disabled={disabled}
+          onChange={onTemplateChange}
+          onSaved={onTemplateSaved}
+          onDeleted={onTemplateDeleted}
+          icon={<IconLayoutGrid size={17} stroke={1.7} className="text-slate-500" />}
+          inputClassName={quietField}
+          chevron={false}
+        />
         {visit.model_used && (
           <div className={`${rowClass} hover:bg-transparent`} data-testid="model-badge-row">
             <IconCpu size={17} stroke={1.7} className="shrink-0 text-slate-500" />

@@ -10,6 +10,7 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import { noteToMarkdown, renderMarkdown } from "../markdown";
+import TemplatePicker from "./TemplatePicker";
 
 function SectionCard({
   section,
@@ -202,13 +203,37 @@ export default function NotePanel({
   onGenerateFull,
   onRegenerateSection,
   onOpenTranscript,
+  templatesMap,
+  selectedTemplate,
+  onTemplateChange,
+  onTemplateSaved,
+  onTemplateDeleted,
 }) {
   const [showJson, setShowJson] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
 
   const sections = Array.isArray(note?.sections) ? note.sections : [];
   const templateKey = note?.template || "soap";
-  const templateLabel = catalog?.templates?.[templateKey]?.label || templateKey.toUpperCase();
+  const templateLabel =
+    catalog?.templates?.[templateKey]?.label ||
+    (templateKey.startsWith("custom:") ? "Deleted template" : templateKey.toUpperCase());
+  const map = templatesMap || catalog?.templates || {};
+  // The picked template differs from the one this note was written with.
+  const templateChanged =
+    sections.length > 0 && !isStreaming && selectedTemplate && selectedTemplate !== templateKey;
+
+  const picker = (id) => (
+    <TemplatePicker
+      id={id}
+      templatesMap={map}
+      value={selectedTemplate || templateKey}
+      disabled={isStreaming}
+      onChange={onTemplateChange}
+      onSaved={onTemplateSaved}
+      onDeleted={onTemplateDeleted}
+      inputClassName="py-1! text-[12.5px]!"
+    />
+  );
 
   const handleCopyAll = async () => {
     if (!navigator.clipboard?.writeText) return;
@@ -224,9 +249,9 @@ export default function NotePanel({
         <div className="flex items-center gap-2.5">
           <span className="os-eyebrow text-slate-500">Clinical note</span>
           {sections.length > 0 && (
-            <span className="rounded-md border border-line bg-white px-2 py-0.5 text-[11.5px] font-medium text-slate-600">
-              {templateLabel}
-            </span>
+            <div className="w-48" data-testid="note-template-picker">
+              {picker(`note-template-${visit?.id}`)}
+            </div>
           )}
         </div>
 
@@ -266,6 +291,36 @@ export default function NotePanel({
         )}
       </div>
 
+      {templateChanged && (
+        <div
+          data-testid="template-regenerate-offer"
+          className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#c7d9fc] bg-[#eef4ff] px-3.5 py-2.5 text-[13px] text-ink"
+        >
+          <span>
+            This note was written with <strong className="font-semibold">{templateLabel}</strong>. Rewrite it with{" "}
+            <strong className="font-semibold">{map[selectedTemplate]?.label || "the new template"}</strong>?
+          </span>
+          <span className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onTemplateChange?.(null)}
+              className="rounded-lg px-2.5 py-1 text-[12.5px] font-medium text-slate-600 hover:bg-white cursor-pointer"
+            >
+              Keep current
+            </button>
+            <button
+              type="button"
+              data-testid="template-regenerate-btn"
+              onClick={onGenerateFull}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1 text-[12.5px] font-semibold text-white hover:bg-primary-hover cursor-pointer"
+            >
+              <IconRefresh size={13} stroke={2.1} />
+              Regenerate note
+            </button>
+          </span>
+        </div>
+      )}
+
       {sections.length === 0 && !isStreaming ? (
         <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-line bg-white/80 px-8 py-14 text-center">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-muted text-primary">
@@ -288,11 +343,15 @@ export default function NotePanel({
               Open transcript
             </button>
           )}
+          <div className="mt-5 w-full max-w-64 text-left" data-testid="empty-template-picker">
+            <span className="mb-1 block text-[12px] font-medium text-slate-500">Template</span>
+            {picker(`empty-template-${visit?.id}`)}
+          </div>
           <button
             type="button"
             onClick={onGenerateFull}
             disabled={!visit?.transcript?.trim()}
-            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-[13.5px] font-semibold text-white transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+            className="mt-3 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-[13.5px] font-semibold text-white transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
           >
             <IconSparkles size={15} stroke={2} />
             <span>Create note</span>
