@@ -10,6 +10,10 @@ import { IconCheck, IconChevronDown, IconPlus } from "@tabler/icons-react";
 // - loadOptions(query, signal): async options instead of a static list.
 // - inline: the list renders in the flow (inside a popover) instead of
 //   floating under the input.
+// - footerAction { label, onSelect }: a row pinned under the options (e.g.
+//   "Create new template"), reachable with the arrow keys like any row.
+// - renderOptionActions(option): small buttons at the end of a row. They
+//   keep the list open; their clicks never pick the row.
 
 const normalize = (text) =>
   String(text ?? "")
@@ -83,6 +87,8 @@ export default function Combobox({
   icon = null,
   chevron = true,
   onClose,
+  footerAction = null,
+  renderOptionActions,
 }) {
   const listId = useId();
   const inputRef = useRef(null);
@@ -138,6 +144,8 @@ export default function Combobox({
     if (onCreate) items.push({ kind: "create", label: createLabel(trimmed) });
     else if (allowCustom) items.push({ kind: "custom", label: `Use “${trimmed}”` });
   }
+  const hasRows = items.length > 0;
+  if (footerAction) items.push({ kind: "footer", label: footerAction.label });
 
   // Keep the highlighted row valid and visible.
   useEffect(() => {
@@ -168,6 +176,15 @@ export default function Combobox({
     else if (item.kind === "create") onCreate(trimmed);
     else if (item.kind === "custom") onChange?.(trimmed, null);
     close();
+    if (item.kind === "footer") {
+      if (!inline) {
+        pickedRef.current = true;
+        inputRef.current?.blur();
+        pickedRef.current = false;
+      }
+      footerAction.onSelect();
+      return;
+    }
     if (!inline) {
       pickedRef.current = true;
       inputRef.current?.blur();
@@ -238,7 +255,7 @@ export default function Combobox({
       {items.map((item, index) => {
         const isActive = index === active;
         const isSelected = item.kind === "option" && item.option.value === value && value !== "" && value != null;
-        return (
+        const row = (
           <li
             key={item.kind === "option" ? `o-${item.option.value}` : item.kind}
             id={`${listId}-${index}`}
@@ -257,9 +274,22 @@ export default function Combobox({
                   <Highlight label={item.option.label} query={dirty ? trimmed : ""} />
                 </span>
                 {item.option.hint && (
-                  <span className="shrink-0 text-[11.5px] text-slate-400">{item.option.hint}</span>
+                  // Rows with actions give the label the room on phones.
+                  <span
+                    className={`shrink-0 text-[11.5px] text-slate-400 ${renderOptionActions ? "max-sm:hidden" : ""}`}
+                  >
+                    {item.option.hint}
+                  </span>
                 )}
                 {isSelected && <IconCheck size={14} stroke={2.2} className="shrink-0 text-primary" />}
+                {renderOptionActions && (
+                  <span
+                    className="flex shrink-0 items-center gap-0.5"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    {renderOptionActions(item.option.data ?? item.option, { active: isActive })}
+                  </span>
+                )}
               </>
             ) : (
               <>
@@ -268,6 +298,18 @@ export default function Combobox({
               </>
             )}
           </li>
+        );
+        if (item.kind !== "footer") return row;
+        return (
+          <React.Fragment key="footer">
+            {!hasRows && (
+              <li role="presentation" className="px-3.5 py-2 text-[12.5px] text-slate-400">
+                {loading ? "Searching…" : emptyMessage}
+              </li>
+            )}
+            <li role="presentation" className="mx-2 my-1 border-t border-line" />
+            {row}
+          </React.Fragment>
         );
       })}
       {items.length === 0 && (
