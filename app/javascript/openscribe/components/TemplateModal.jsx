@@ -79,11 +79,12 @@ function Tab({ active, onClick, icon, children, testId }) {
 
 // Create or edit a note template. New templates start on "Create with AI"
 // (describe it, get an editable draft) or "Build manually"; nothing is saved
-// until Save.
+// until Save. A template without a key (a duplicated built-in) is a new
+// template that starts filled in, on the manual tab.
 export default function TemplateModal({ template, onClose, onSaved }) {
   const editing = Boolean(template?.key);
   const uid = useId();
-  const [tab, setTab] = useState(editing ? "manual" : "ai");
+  const [tab, setTab] = useState(template ? "manual" : "ai");
   const [name, setName] = useState(template?.label || "");
   const [visitPrompt, setVisitPrompt] = useState(template?.visit_prompt || "");
   const [sections, setSections] = useState(() =>
