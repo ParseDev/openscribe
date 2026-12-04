@@ -106,6 +106,25 @@ When a provider separates speakers, the transcript gets `Speaker 1:` and
 `Speaker 2:` lines. Each adapter returns the text and the audio length in
 seconds.
 
+## Note templates
+
+Every template picker (the note header, the visit's details rail, and the
+default template in Settings) lists the built-in templates and the account's
+own, and ends with **+ Create new template**:
+
+- **Create with AI**: describe the note you want, and optionally paste an
+  example note. The note model drafts a name, instructions for the whole visit,
+  and sections into the editor. Nothing is saved until you select **Save
+  template**.
+- **Build manually**: a name, instructions for the whole visit, and ordered
+  sections. Each section has a title and a prompt that says what it should
+  contain. Templates have 1 to 30 sections.
+
+A new template is selected right away. On a visit that already has a note,
+OpenScribe offers to regenerate it with the new template. From Settings, the
+new template becomes the account default. Custom rows have Edit and Delete.
+Deleting the default template resets the default to SOAP.
+
 ## Server-managed providers
 
 A clinic that runs one OpenScribe for its staff can set the providers, models
@@ -201,6 +220,17 @@ Run `bin/rails test` for models, API behavior, and stubbed provider requests.
 With `bin/dev` serving a disposable seeded database, run `node scripts/shot.mjs`
 for a Chromium walkthrough against a local mock provider. Set `CHROME_PATH` if
 Chromium is installed in a custom location.
+
+To walk through custom templates without provider accounts:
+
+```bash
+bin/rails server -p 3140
+BASE_URL=http://127.0.0.1:3140 MOCK_LLM_URL=http://127.0.0.1:3299/v1 \
+  node scripts/shot-templates.mjs
+```
+
+`MOCK_LLM_URL` must point at an OpenAI-compatible chat endpoint that you run
+yourself. It must answer the template-draft prompt with template JSON.
 
 ## License
 
