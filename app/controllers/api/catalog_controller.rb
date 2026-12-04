@@ -15,7 +15,7 @@ module Api
         providers: providers,
         stt_providers: stt,
         managed: resolver.managed_fields(user),
-        templates: NoteTemplates::TEMPLATES.transform_values { |t| { "label" => t["label"], "sections" => t["sections"] } }
+        templates: NoteTemplates.catalog(user)
       }
     end
   end

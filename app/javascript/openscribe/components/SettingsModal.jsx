@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   IconCheck,
   IconAlertCircle,
@@ -12,6 +12,7 @@ import {
 import { testSettings, updateSettings } from "../api";
 import Modal from "./Modal";
 import Combobox from "./Combobox";
+import TemplatePicker from "./TemplatePicker";
 
 const inputClass =
   "w-full rounded-lg border border-line bg-white px-3 py-2 font-mono text-[13px] text-ink placeholder:font-sans placeholder:text-slate-500 focus:border-sky focus:outline-none focus:ring-2 focus:ring-sky-soft/70";
@@ -130,7 +131,15 @@ function SectionTitle({ children, hint }) {
   );
 }
 
-export default function SettingsModal({ open, onClose, settings, catalog, onSaved }) {
+export default function SettingsModal({
+  open,
+  onClose,
+  settings,
+  catalog,
+  onSaved,
+  onTemplateSaved,
+  onTemplateDeleted,
+}) {
   const [provider, setProvider] = useState("openai");
   const [model, setModel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
@@ -146,14 +155,22 @@ export default function SettingsModal({ open, onClose, settings, catalog, onSave
   const [testing, setTesting] = useState(false);
   const [feedback, setFeedback] = useState(null); // { type: 'ok' | 'error', text }
 
+  // Fill the form once per opening: later settings/catalog refreshes (a new
+  // template, a saved key) must not wipe what is being edited.
+  const initialized = useRef(false);
   useEffect(() => {
-    if (!open || !settings) return;
+    if (!open) {
+      initialized.current = false;
+      return;
+    }
+    if (!settings || !catalog || initialized.current) return;
+    initialized.current = true;
     const prov = settings.provider || "openai";
     setProvider(prov);
     setModel(settings.model || catalog?.providers?.[prov]?.default || "");
     setBaseUrl(settings.base_url || "");
     setApiKey("");
-    setTemplate(settings.template || "soap");
+    setTemplate(catalog.templates?.[settings.template] ? settings.template : "soap");
     const sttProv = settings.stt_provider || "openai";
     setSttProvider(sttProv);
     setSttModel(settings.transcription_model || catalog?.stt_providers?.[sttProv]?.default || "");
@@ -276,6 +293,23 @@ export default function SettingsModal({ open, onClose, settings, catalog, onSave
     setTesting(false);
   };
 
+  // Saving a template from Settings makes it the default right away.
+  const handleTemplateSaved = async (saved, { created }) => {
+    onTemplateSaved?.(saved);
+    if (!created) return;
+    setTemplate(saved.key);
+    await run(async () => {
+      const updated = await updateSettings({ template: saved.key });
+      onSaved?.(updated);
+      setFeedback({ type: "ok", text: `“${saved.label}” is now your default template.` });
+    }, "Could not set the default template.");
+  };
+
+  const handleTemplateDeleted = (key, result) => {
+    onTemplateDeleted?.(key, result);
+    if (template === key) setTemplate(result?.default || "soap");
+  };
+
   const providerOptions = Object.entries(providersMap);
   const sttOptions = Object.entries(sttProvidersMap);
 
@@ -385,13 +419,14 @@ export default function SettingsModal({ open, onClose, settings, catalog, onSave
 
           <div>
             <Label htmlFor="set-template">Default note template</Label>
-            <Select id="set-template" value={template} onChange={setTemplate}>
-              {Object.entries(templatesMap).map(([key, meta]) => (
-                <option key={key} value={key}>
-                  {meta.label}
-                </option>
-              ))}
-            </Select>
+            <TemplatePicker
+              id="set-template"
+              templatesMap={templatesMap}
+              value={template}
+              onChange={setTemplate}
+              onSaved={handleTemplateSaved}
+              onDeleted={handleTemplateDeleted}
+            />
           </div>
 
           <div className="pt-2">

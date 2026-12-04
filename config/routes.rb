@@ -28,6 +28,9 @@ Rails.application.routes.draw do
       post :test, on: :collection
     end
     resources :transcriptions, only: :create
+    resources :note_templates, only: %i[index show create update destroy] do
+      post :draft, on: :collection
+    end
     get "catalog", to: "catalog#show"
   end
 

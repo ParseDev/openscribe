@@ -91,7 +91,30 @@ export default function App() {
       setVisit((current) => (current?.id === id ? { ...current, transcript } : current));
     },
   });
-  const templateKey = templateOverride || visit?.note?.template || settings?.template || "soap";
+  const templatesMap = catalog?.templates || {
+    soap: { label: "SOAP note" },
+    full: { label: "Full note" },
+    procedure: { label: "Procedure note" },
+  };
+  // A deleted custom template can still be named by an old note or setting.
+  const knownTemplate = (key) => (key && (!catalog || templatesMap[key]) ? key : null);
+  const templateKey =
+    knownTemplate(templateOverride) ||
+    knownTemplate(visit?.note?.template) ||
+    knownTemplate(settings?.template) ||
+    "soap";
+
+  const refreshCatalog = useCallback(() => fetchCatalog().then(setCatalog).catch(() => {}), []);
+  const handleTemplateDeleted = useCallback(
+    (key, result) => {
+      refreshCatalog();
+      setTemplateOverride((current) => (current === key ? null : current));
+      if (result?.default_reset) {
+        setSettings((current) => (current ? { ...current, template: result.default || "soap" } : current));
+      }
+    },
+    [refreshCatalog]
+  );
 
   // Initial settings + catalog load
   useEffect(() => {
@@ -472,12 +495,6 @@ export default function App() {
   const recordingVisit = recordingElsewhere ? visits.find((v) => v.id === recorder.visitId) : null;
   const hasTranscript = Boolean(visit?.transcript?.trim());
   const activeTab = tab || (!recordingHere && (visit?.note?.sections?.length || isStreaming) ? "note" : "transcript");
-  const templatesMap = catalog?.templates || {
-    soap: { label: "SOAP note" },
-    full: { label: "Full note" },
-    procedure: { label: "Procedure note" },
-  };
-
   const providerNeedsSetup =
     settings &&
     catalog?.providers?.[settings.provider]?.needs_key &&
@@ -829,6 +846,11 @@ export default function App() {
                     onGenerateFull={() => runGeneration()}
                     onRegenerateSection={(sectionKey) => runGeneration({ sectionKey })}
                     onOpenTranscript={() => setTab("transcript")}
+                    templatesMap={templatesMap}
+                    selectedTemplate={templateKey}
+                    onTemplateChange={setTemplateOverride}
+                    onTemplateSaved={refreshCatalog}
+                    onTemplateDeleted={handleTemplateDeleted}
                   />
                 )}
               </div>
@@ -841,6 +863,8 @@ export default function App() {
                   templatesMap={templatesMap}
                   templateKey={templateKey}
                   onTemplateChange={setTemplateOverride}
+                  onTemplateSaved={refreshCatalog}
+                  onTemplateDeleted={handleTemplateDeleted}
                   onFields={handleVisitFields}
                   onAttachPatient={attachPatient}
                   onCreatePatient={handleCreatePatient}
@@ -863,6 +887,8 @@ export default function App() {
         settings={settings}
         catalog={catalog}
         onSaved={setSettings}
+        onTemplateSaved={refreshCatalog}
+        onTemplateDeleted={handleTemplateDeleted}
       />
     </div>
   );

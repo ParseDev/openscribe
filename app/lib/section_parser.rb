@@ -7,8 +7,11 @@ class SectionParser
 
   attr_reader :template_key
 
-  def initialize(template_key:, section: nil, on_section: nil, on_delta: nil)
-    @template_key = template_key.to_s
+  # +template+ is a resolved NoteTemplates hash (needed for custom templates);
+  # without it the built-in for +template_key+ is used.
+  def initialize(template_key: nil, template: nil, section: nil, on_section: nil, on_delta: nil)
+    @template = template || NoteTemplates[template_key]
+    @template_key = (template_key || @template["key"]).to_s
     @section = section
     @on_section = on_section
     @on_delta = on_delta
@@ -57,7 +60,7 @@ class SectionParser
     if heading_allowed? && (match = text.match(SECTION_HEADING))
       start_section(match[1])
     elsif @current.nil? && text.match?(/\A[ \t\r]*\n\z/)
-      return
+      nil
     else
       append(text)
     end
@@ -74,10 +77,10 @@ class SectionParser
       if @section
         @section.values_at("key", "title")
       elsif title
-        NoteTemplates.resolve(@template_key, title)
+        NoteTemplates.resolve(@template, title)
       else
-        first = NoteTemplates.sections(@template_key).first
-        [first["key"], first["title"]]
+        first = NoteTemplates.sections(@template).first
+        [ first["key"], first["title"] ]
       end
     existing = @entries.find { |entry| entry[:key] == key }
     if existing
