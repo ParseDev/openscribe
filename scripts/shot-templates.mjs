@@ -214,8 +214,36 @@ async function main() {
     assert(sports, "manual template saved");
     console.log("Manual template validated inline, saved and selected");
 
-    // Edit and delete (with confirm) from the dropdown.
+    // Edit opens the saved template; Duplicate turns a built-in into a new
+    // one; Delete asks first.
+    const modalState = () =>
+      page.$eval('[data-testid="template-modal"]', (m) => ({
+        title: m.querySelector("h2")?.textContent,
+        name: m.querySelector('[data-testid="template-name"]').value,
+        sections: m.querySelectorAll('[data-testid="template-section"]').length,
+      }));
     await page.click(rail);
+    await page.click('button[aria-label="Edit Sports physical"]');
+    await page.waitForSelector('[data-testid="template-name"]');
+    assert.deepEqual(await modalState(), { title: "Edit template", name: "Sports physical", sections: 3 });
+    await clickText('[data-testid="template-modal"] button', "Cancel");
+    await page.waitForFunction(() => !document.querySelector('[data-testid="template-modal"]'));
+
+    await page.click(rail);
+    await page.click('button[aria-label="Duplicate SOAP note"]');
+    await page.waitForSelector('[data-testid="template-name"]');
+    assert.deepEqual(await modalState(), { title: "New note template", name: "SOAP note (copy)", sections: 4 });
+    await page.click('[data-testid="template-save"]');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.value === "SOAP note (copy)", {}, rail);
+    const copy = (await api("GET", "/api/note_templates")).json.templates.find((t) => t.label === "SOAP note (copy)");
+    assert.deepEqual(copy.sections.map((s) => s.title), ["Subjective", "Objective", "Assessment", "Plan"]);
+    console.log("Edit opens the saved template; a built-in duplicates into a new template");
+    await page.click(rail);
+    await page.click('button[aria-label="Delete SOAP note (copy)"]');
+    await clickText('[data-testid="template-delete-confirm"] button', "Delete");
+    await page.waitForFunction(() =>
+      !Array.from(document.querySelectorAll("[role=option]")).some((li) => li.textContent.includes("(copy)")));
+
     await page.click('button[aria-label="Delete Sports physical"]');
     await page.waitForSelector('[data-testid="template-delete-confirm"]');
     await clickText('[data-testid="template-delete-confirm"] button', "Delete");

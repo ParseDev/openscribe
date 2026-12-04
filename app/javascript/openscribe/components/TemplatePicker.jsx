@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { IconPencil, IconTrash } from "@tabler/icons-react";
+import { IconCopy, IconPencil, IconTrash } from "@tabler/icons-react";
 import Combobox from "./Combobox";
 import TemplateModal from "./TemplateModal";
 import { deleteNoteTemplate } from "../api";
@@ -8,7 +8,7 @@ export const isCustomTemplate = (key) => String(key || "").startsWith("custom:")
 
 // Type-ahead over the built-in and the account's own note templates, ending
 // with "+ Create new template". Custom rows can be edited or deleted (with a
-// confirm) in place.
+// confirm) in place; built-in rows can be duplicated into a new template.
 //
 // onSaved(template, { created }) and onDeleted(key, result) let the owner
 // refresh the catalog; a newly created template is also picked (onChange).
@@ -25,7 +25,9 @@ export default function TemplatePicker({
   inputClassName = "",
   chevron = true,
 }) {
-  const [editor, setEditor] = useState(null); // { template } | null; template null = new
+  // { template } | null. No template, or one without a key (a duplicated
+  // built-in), creates a new template; a custom template with its key edits it.
+  const [editor, setEditor] = useState(null);
   const [confirmKey, setConfirmKey] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
@@ -52,8 +54,22 @@ export default function TemplatePicker({
   };
 
   const actions = (option) => {
-    if (!isCustomTemplate(option.key)) return null;
     const label = option.label;
+    if (!isCustomTemplate(option.key)) {
+      const { builtin: _builtin, ...meta } = templatesMap[option.key] || {};
+      return (
+        <button
+          type="button"
+          aria-label={`Duplicate ${label}`}
+          title="Duplicate as a new template"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setEditor({ template: { ...meta, label: `${label} (copy)` } })}
+          className="rounded-md p-1 text-slate-400 hover:bg-white hover:text-ink cursor-pointer"
+        >
+          <IconCopy size={14} stroke={1.8} />
+        </button>
+      );
+    }
     if (confirmKey === option.key) {
       return (
         <span className="flex items-center gap-1.5 text-[12px]" data-testid="template-delete-confirm">
@@ -135,7 +151,7 @@ export default function TemplatePicker({
           template={editor.template}
           onClose={() => setEditor(null)}
           onSaved={(saved) => {
-            const created = !editor.template;
+            const created = !editor.template?.key;
             setEditor(null);
             onSaved?.(saved, { created });
             if (created) onChange?.(saved.key);

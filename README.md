@@ -137,8 +137,9 @@ own, and ends with **+ Create new template**:
 
 A new template is selected right away. On a visit that already has a note,
 OpenScribe offers to regenerate it with the new template. From Settings, the
-new template becomes the account default. Custom rows have Edit and Delete.
-Deleting the default template resets the default to SOAP.
+new template becomes the account default. Custom rows have Edit and Delete,
+and deleting the default template resets the default to SOAP. Built-in rows
+have Duplicate, which opens a copy in the editor as a new template.
 
 ## Server-managed providers
 
