@@ -128,7 +128,9 @@ function run(ws, provider, url) {
     emit(Math.max(finalized, next - INTERIM_WORDS));
   }, WORD_MS);
 
+  let finished = false;
   const finishAll = () => {
+    finished = true;
     emit(next);
     if (provider === "soniox") {
       send({ tokens: [], final_audio_proc_ms: next * WORD_MS, total_audio_proc_ms: next * WORD_MS, finished: true });
@@ -181,7 +183,8 @@ function run(ws, provider, url) {
   ws.on("close", () => {
     closed = true;
     clearInterval(timer);
-    resumeAt = next >= WORDS.length ? 0 : next;
+    // A clean stop ends the visit; the next one starts the script over.
+    resumeAt = finished || next >= WORDS.length ? 0 : next;
     log(`#${id} ${provider} closed after ${(audioBytes / 32000).toFixed(1)} s of audio`);
   });
 }

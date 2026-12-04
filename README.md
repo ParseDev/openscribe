@@ -90,13 +90,55 @@ of Settings.
 | --- | --- | --- | --- |
 | OpenAI | `whisper-1` | With `gpt-4o-transcribe-diarize` | Leave the key blank to reuse your OpenAI note model key |
 | OpenAI-compatible | `whisper-1` | No | Any `/audio/transcriptions` server, such as Groq or a local whisper.cpp server. Key optional |
-| Deepgram | `nova-3` | Yes | Pre-recorded API with `smart_format` and `diarize` |
-| Soniox | `stt-async-v6` | Yes | Async API. The uploaded file and transcript are deleted once the text is back |
+| Deepgram | `nova-3` | Yes | Live streaming (see below); pre-recorded API with `smart_format` and `diarize` for uploads |
+| Soniox | `stt-async-v6` | Yes | `stt-rt-v6` streams live (see below). Async API: the uploaded file and transcript are deleted once the text is back |
 | AssemblyAI | `assemblyai-stt-3-7` | Yes | The transcript is deleted once the text is back |
 
 When a provider separates speakers, the transcript gets `Speaker 1:` and
 `Speaker 2:` lines. Each adapter returns the text and the audio length in
 seconds.
+
+### Live streaming (Soniox and Deepgram)
+
+Soniox real-time models (`stt-rt-v6`) and every Deepgram model stream: words
+appear in the transcript while you talk, and the note starts seconds after you
+stop. Settings marks these as "Live streaming" and picks the streaming model
+when you switch to Soniox or Deepgram. Soniox `stt-async-v6` and the other
+providers upload audio in chunks, as before.
+
+- The browser asks `POST /api/transcriptions/stream_session` for a session.
+  The server mints a short-lived credential with the account's key (a Soniox
+  temporary API key, a Deepgram access token) and the browser opens the
+  provider's WebSocket itself. The account key never reaches the browser, and
+  the CSP `connect-src` allows only `wss://stt-rt.soniox.com` and
+  `wss://api.deepgram.com`.
+- Final words are saved as `Speaker N:` lines. Words the provider may still
+  revise are shown greyed and are never saved.
+- If the socket drops, the browser mints a new session and reconnects. If
+  streaming cannot start, recording falls back to chunked uploads to the batch
+  endpoint.
+- `POST /api/transcriptions/stream_session/:id/finish` reports the seconds
+  streamed. The server meters the smaller of that and the session's wall time,
+  and publishes `openscribe.stt_usage` like a batch chunk.
+
+## Note templates
+
+Every template picker (the note header, the visit's details rail, and the
+default template in Settings) lists the built-in templates and the account's
+own, and ends with **+ Create new template**:
+
+- **Create with AI**: describe the note you want, and optionally paste an
+  example note. The note model drafts a name, instructions for the whole visit,
+  and sections into the editor. Nothing is saved until you select **Save
+  template**.
+- **Build manually**: a name, instructions for the whole visit, and ordered
+  sections. Each section has a title and a prompt that says what it should
+  contain. Templates have 1 to 30 sections.
+
+A new template is selected right away. On a visit that already has a note,
+OpenScribe offers to regenerate it with the new template. From Settings, the
+new template becomes the account default. Custom rows have Edit and Delete.
+Deleting the default template resets the default to SOAP.
 
 ## Server-managed providers
 
@@ -190,6 +232,19 @@ Run `bin/rails test` for models, API behavior, and stubbed provider requests.
 With `bin/dev` serving a disposable seeded database, run `node scripts/shot.mjs`
 for a Chromium walkthrough against a local mock provider. Set `CHROME_PATH` if
 Chromium is installed in a custom location.
+
+To walk through live streaming and custom templates without provider accounts:
+
+```bash
+node scripts/mock-stt-ws.mjs &   # Soniox- and Deepgram-shaped mock on :3297
+OPENSCRIBE_STT_WS_OVERRIDE=http://127.0.0.1:3297 bin/rails server -p 3140
+BASE_URL=http://127.0.0.1:3140 MOCK_LLM_URL=http://127.0.0.1:3299/v1 \
+  node scripts/shot-templates.mjs
+```
+
+`MOCK_LLM_URL` must point at an OpenAI-compatible chat endpoint that you run
+yourself. It must answer the template-draft prompt with template JSON. The
+override is read only in development and test.
 
 ## License
 
